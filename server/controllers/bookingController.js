@@ -75,6 +75,13 @@ export const createBooking = async (req, res) => {
       carData,
     });
 
+    if (
+      !Number.isFinite(bookingPricing.totalPrice) ||
+      bookingPricing.totalPrice <= 0
+    ) {
+      throw new Error("INVALID_BOOKING_PRICE");
+    }
+
     let createdBooking;
 
     await session.withTransaction(async () => {
@@ -124,12 +131,12 @@ export const createBooking = async (req, res) => {
       console.log(JSON.stringify(returnTrip, null, 2));
 
       console.log("===== REQUEST BODY =====");
-console.log({
-  pickupIsAirport: req.body.pickupIsAirport,
-  dropoffIsAirport: req.body.dropoffIsAirport,
-  flightNumber: req.body.flightNumber,
-  returnTrip: req.body.returnTrip,
-});
+      console.log({
+        pickupIsAirport: req.body.pickupIsAirport,
+        dropoffIsAirport: req.body.dropoffIsAirport,
+        flightNumber: req.body.flightNumber,
+        returnTrip: req.body.returnTrip,
+      });
       const [booking] = await Booking.create(
 
         [
@@ -204,11 +211,11 @@ console.log({
 
     return res.status(
       err.statusCode ||
-        (err.message === "CAR_UNAVAILABLE"
-          ? 409
-          : err.message === "CAR_NOT_FOUND"
-            ? 404
-            : 500)
+      (err.message === "CAR_UNAVAILABLE"
+        ? 409
+        : err.message === "CAR_NOT_FOUND"
+          ? 404 :
+          err.message === "INVALID_BOOKING_PRICE" ? 400 : 500)
     ).json({ error: err.message });
 
   } finally {
@@ -483,26 +490,26 @@ export const assignDriver = async (req, res) => {
 </tr>
 
 ${updated.returnTrip?.pickupIsAirport &&
-updated.returnTrip?.flightNumber
-  ? `
+              updated.returnTrip?.flightNumber
+              ? `
 <tr>
   <td><strong>Arrival Flight:</strong></td>
   <td>${updated.returnTrip.flightNumber}</td>
 </tr>
 `
-  : ""
-}
+              : ""
+            }
 
 ${updated.returnTrip?.dropoffIsAirport &&
-updated.returnTrip?.flightNumber
-  ? `
+              updated.returnTrip?.flightNumber
+              ? `
 <tr>
   <td><strong>Departure Flight:</strong></td>
   <td>${updated.returnTrip.flightNumber}</td>
 </tr>
 `
-  : ""
-}
+              : ""
+            }
 
 </table>
       `
@@ -761,6 +768,15 @@ export const finalizeBookingQuote = async (req, res) => {
 
     if (booking.user?.toString() !== req.user?._id?.toString()) {
       return res.status(403).json({ error: "Not authorized to finalize this booking" });
+    }
+
+    if (
+      !Number.isFinite(booking.totalPrice) ||
+      booking.totalPrice <= 0
+    ) {
+      return res.status(400).json({
+        error: "Booking has no valid price. Please create a new booking.",
+      });
     }
 
     if (booking.paymentStatus === "paid")
