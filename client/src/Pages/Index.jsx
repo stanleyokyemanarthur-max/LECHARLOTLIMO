@@ -509,9 +509,9 @@ function Index() {
           <div className="grid w-full gap-12 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-2">
             {/* Mission */}
             <div className="service-item relative text-white rounded-[20px] bg-[#222222] p-6 w-full">
-              <h1 className="font-semibold text-3xl mb-3 font-bricolage">
+              <h2 className="font-semibold text-3xl mb-3 font-bricolage">
                 Our Mission
-              </h1>
+              </h2>
               <p className="text-white text-md leading-relaxed">
                 Our mission is to deliver a world-class chauffeured experience marked by elegance, precision, and exceptional hospitality. We provide seamless, refined transportation for high-earning professionals who value discretion, comfort, and flawless service in every mile.
               </p>
@@ -524,9 +524,9 @@ function Index() {
 
             {/* Values */}
             <div className="service-item relative text-white rounded-[20px] bg-[#222222] p-6 w-full">
-              <h1 className="font-semibold text-3xl mb-3 font-bricolage">
+              <h2 className="font-semibold text-3xl mb-3 font-bricolage">
                 Our Values
-              </h1>
+              </h2>
               <p className="text-white text-md leading-relaxed">
                 We operate with an uncompromising commitment to precision, discretion, and accountability.
                 Every detail is anticipated. Every standard is enforced. Every journey is executed with discipline and control.
