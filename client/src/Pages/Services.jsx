@@ -14,6 +14,7 @@ function Services() {
     );
   }
 
+
   // Structured data for individual service pages
   const SITE_URL = "https://www.lecharlotlimousine.com";
 
@@ -22,6 +23,9 @@ function Services() {
   const serviceImageUrl = service.image
     ? new URL(service.image, `${SITE_URL}/`).toString()
     : undefined;
+
+  const serviceDescription =
+    service.longDescription?.trim() || service.description;
 
   const serviceStructuredData = {
     "@context": "https://schema.org",
@@ -35,18 +39,32 @@ function Services() {
         "isPartOf": {
           "@id": `${SITE_URL}/#website`
         },
+        "about": {
+          "@id": `${SITE_URL}/#organization`
+        },
         "mainEntity": {
           "@id": `${servicePageUrl}#service`
-        }
+        },
+        ...(serviceImageUrl && {
+          "primaryImageOfPage": {
+            "@type": "ImageObject",
+            "url": serviceImageUrl
+          }
+        })
       },
       {
         "@type": "Service",
         "@id": `${servicePageUrl}#service`,
         "name": service.title,
         "serviceType": service.title,
-        "description": service.description,
+        "description": serviceDescription,
         "url": servicePageUrl,
-        ...(serviceImageUrl && { image: serviceImageUrl }),
+        "mainEntityOfPage": {
+          "@id": `${servicePageUrl}#webpage`
+        },
+        ...(serviceImageUrl && {
+          "image": serviceImageUrl
+        }),
         "provider": {
           "@id": `${SITE_URL}/#organization`
         },
@@ -56,17 +74,18 @@ function Services() {
             "name": "Atlanta"
           },
           {
-            "@type": "State",
-            "name": "Georgia"
+            "@type": "City",
+            "name": "Roswell"
           },
           {
-            "@type": "Country",
-            "name": "United States"
+            "@type": "State",
+            "name": "Georgia"
           }
         ]
       }
     ]
   };
+
 
 
   const renderSection = (section, idx) => {
@@ -281,7 +300,7 @@ function Services() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(serviceStructuredData)
+          __html: JSON.stringify(serviceStructuredData).replace(/</g, "\\u003c")
         }}
       />
       <section className="relative bg-[#0a0a0a] mt-10 py-20 px-[8%] lg:px-[12%]">
