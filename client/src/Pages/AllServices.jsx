@@ -1,13 +1,67 @@
 import React from "react";
-import { useNavigate } from "react-router-dom";
+
 import servicesData from "../data/servicesData.js";
+const SITE_URL = "https://www.lecharlotlimousine.com";
+
+const servicesStructuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "CollectionPage",
+      "@id": `${SITE_URL}/services#webpage`,
+      "url": `${SITE_URL}/services`,
+      "name": "Chauffeur Services | Le Charlot Limousine",
+      "description":
+        "Explore luxury chauffeur services across Metro Atlanta, including airport transfers, executive travel, weddings, sporting events and special occasions.",
+      "isPartOf": {
+        "@id": `${SITE_URL}/#website`
+      },
+      "about": {
+        "@id": `${SITE_URL}/#organization`
+      },
+      "mainEntity": {
+        "@id": `${SITE_URL}/services#itemlist`
+      }
+    },
+    {
+      "@type": "ItemList",
+      "@id": `${SITE_URL}/services#itemlist`,
+      "name": "Le Charlot Limousine Chauffeur Services",
+      "itemListOrder": "https://schema.org/ItemListUnordered",
+      "numberOfItems": servicesData.length,
+      "itemListElement": servicesData.map((service, index) => ({
+        "@type": "ListItem",
+        "position": index + 1,
+        "item": {
+          "@type": "Service",
+          "name": service.title,
+          "description": service.description,
+          "url": `${SITE_URL}/services/${service.slug}`,
+          "provider": {
+            "@id": `${SITE_URL}/#organization`
+          },
+          "areaServed": {
+            "@type": "City",
+            "name": "Atlanta"
+          }
+        }
+      }))
+    }
+  ]
+};
 import PageHero from "../Components/PageHero";
 
 function AllServices() {
-  const navigate = useNavigate();
 
   return (
     <main className="lc-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(servicesStructuredData).replace(/</g, "\\u003c")
+        }}
+      />
+
       <PageHero
         eyebrow="Our expertise"
         title="Journeys, thoughtfully arranged."
@@ -36,13 +90,12 @@ function AllServices() {
               {service.description}
             </p>
 
-            <button
-              type="button"
-              onClick={() => navigate(`/services/${service.slug}`)}
+            <Link
+              to={`/services/${service.slug}`}
               className="lc-text-link"
             >
               Explore service <span aria-hidden="true">↗</span>
-            </button>
+            </Link>
           </article>
         ))}
       </div>

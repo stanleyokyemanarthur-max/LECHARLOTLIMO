@@ -14,8 +14,63 @@ function Services() {
     );
   }
 
+  // Structured data for individual service pages
+  const SITE_URL = "https://www.lecharlotlimousine.com";
+
+  const servicePageUrl = `${SITE_URL}/services/${service.slug}`;
+
+  const serviceImageUrl = service.image
+    ? new URL(service.image, `${SITE_URL}/`).toString()
+    : undefined;
+
+  const serviceStructuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${servicePageUrl}#webpage`,
+        "url": servicePageUrl,
+        "name": `${service.title} | Le Charlot Limousine`,
+        "description": service.description,
+        "isPartOf": {
+          "@id": `${SITE_URL}/#website`
+        },
+        "mainEntity": {
+          "@id": `${servicePageUrl}#service`
+        }
+      },
+      {
+        "@type": "Service",
+        "@id": `${servicePageUrl}#service`,
+        "name": service.title,
+        "serviceType": service.title,
+        "description": service.description,
+        "url": servicePageUrl,
+        ...(serviceImageUrl && { image: serviceImageUrl }),
+        "provider": {
+          "@id": `${SITE_URL}/#organization`
+        },
+        "areaServed": [
+          {
+            "@type": "City",
+            "name": "Atlanta"
+          },
+          {
+            "@type": "State",
+            "name": "Georgia"
+          },
+          {
+            "@type": "Country",
+            "name": "United States"
+          }
+        ]
+      }
+    ]
+  };
+
+
   const renderSection = (section, idx) => {
-    // ✅ NEW: Media strip (visual block under hero)
+
     if (section.type === "mediaStrip") {
       return (
         <section
@@ -223,7 +278,12 @@ function Services() {
 
   return (
     <main className="lc-service-detail bg-black text-white">
-      {/* ✅ HERO */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(serviceStructuredData)
+        }}
+      />
       <section className="relative bg-[#0a0a0a] mt-10 py-20 px-[8%] lg:px-[12%]">
         <div className="max-w-6xl mx-auto flex flex-col lg:flex-row items-center gap-10">
           <img
@@ -254,8 +314,8 @@ function Services() {
 
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
-                  to="/reserve"
-                  className="lc-button"
+                to="/reserve"
+                className="lc-button"
               >
                 Book Now
               </Link>

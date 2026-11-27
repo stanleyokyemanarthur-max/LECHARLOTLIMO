@@ -13,8 +13,63 @@ function ServiceDetails() {
       </div>
     );
 
+
+  const SITE_URL = "https://www.lecharlotlimousine.com";
+
+  const servicePageUrl = `${SITE_URL}/service/${service.slug}`;
+
+  const serviceImageUrl = service.hero.image
+    ? new URL(service.hero.image, `${SITE_URL}/`).toString()
+    : undefined;
+
+  const serviceDescription = service.hero.description.join(" ");
+
+  const serviceStructuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${servicePageUrl}#webpage`,
+        "url": servicePageUrl,
+        "name": `${service.title} | Le Charlot Limousine`,
+        "description": serviceDescription,
+        "isPartOf": {
+          "@id": `${SITE_URL}/#website`
+        },
+        "mainEntity": {
+          "@id": `${servicePageUrl}#service`
+        }
+      },
+      {
+        "@type": "Service",
+        "@id": `${servicePageUrl}#service`,
+        "name": service.title,
+        "serviceType": service.title,
+        "description": serviceDescription,
+        "url": servicePageUrl,
+        ...(serviceImageUrl && { "image": serviceImageUrl }),
+        "provider": {
+          "@id": `${SITE_URL}/#organization`
+        },
+        "areaServed": [
+          { "@type": "City", "name": "Atlanta" },
+          { "@type": "State", "name": "Georgia" },
+          { "@type": "Country", "name": "United States" }
+        ]
+      }
+    ]
+  };
+
   return (
     <div className="bg-black text-white">
+
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(serviceStructuredData)
+        }}
+      />
+
       {/* Hero Section */}
       <div className="min-h-screen flex flex-col lg:flex-row items-center justify-center px-6 lg:px-16 py-16 gap-8">
         <div className="lg:w-1/2 max-w-xl space-y-6 mx-auto lg:mx-0 text-center lg:text-left">
@@ -46,9 +101,8 @@ function ServiceDetails() {
       {service.sections.map((section, index) => (
         <div
           key={index}
-          className={`flex flex-col lg:flex-row items-center justify-center gap-8 px-6 lg:px-16 py-12 ${
-            index % 2 === 1 ? "lg:flex-row-reverse" : ""
-          }`}
+          className={`flex flex-col lg:flex-row items-center justify-center gap-8 px-6 lg:px-16 py-12 ${index % 2 === 1 ? "lg:flex-row-reverse" : ""
+            }`}
         >
           {/* Image */}
           <div className="lg:w-1/2 max-w-lg mx-auto">

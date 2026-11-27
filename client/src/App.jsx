@@ -24,7 +24,7 @@ import AdminRoute from "./Components/AdminRoute";
 import AdminBookings from "./Pages/admin/AdminBookings";
 import AdminUsers from "./Pages/admin/AdminUsers";
 import AdminCars from "./Pages/admin/AdminCars";
-import BookingSuccess from "./Pages/BookingSuccess"; // ✅ fixed capitalization
+import BookingSuccess from "./Pages/BookingSuccess"; 
 import ReservationForm from "./Pages/ReservationForm";
 import ReservationPage from "./Pages/ReservationPage";
 import SelectCar from "./Pages/SelectCar";
