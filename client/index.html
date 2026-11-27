@@ -76,12 +76,13 @@
   </script>
 
 
-<script type="application/ld+json">
+
+  <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@graph": [
     {
-      "@type": "Organization",
+      "@type": "LocalBusiness",
       "@id": "https://www.lecharlotlimousine.com/#organization",
       "name": "Le Charlot Limousine",
       "url": "https://www.lecharlotlimousine.com/",
@@ -95,19 +96,11 @@
       "areaServed": [
         {
           "@type": "City",
-          "name": "Atlanta",
-          "containedInPlace": {
-            "@type": "State",
-            "name": "Georgia"
-          }
+          "name": "Atlanta"
         },
         {
           "@type": "State",
-          "name": "Georgia",
-          "containedInPlace": {
-            "@type": "Country",
-            "name": "United States"
-          }
+          "name": "Georgia"
         },
         {
           "@type": "Country",
@@ -121,34 +114,37 @@
         "contactType": "customer service",
         "availableLanguage": "English"
       },
-      "openingHoursSpecification": {
-        "@type": "OpeningHoursSpecification",
-        "dayOfWeek": [
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-          "Saturday",
-          "Sunday"
-        ],
-        "opens": "00:00",
-        "closes": "23:59"
-      }
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday"
+          ],
+          "opens": "00:00",
+          "closes": "23:59"
+        }
+      ]
     },
     {
       "@type": "WebSite",
       "@id": "https://www.lecharlotlimousine.com/#website",
       "url": "https://www.lecharlotlimousine.com/",
       "name": "Le Charlot Limousine",
+      "inLanguage": "en-US",
       "publisher": {
         "@id": "https://www.lecharlotlimousine.com/#organization"
-      },
-      "inLanguage": "en-US"
+      }
     }
   ]
 }
 </script>
+
 
 
 </head>
