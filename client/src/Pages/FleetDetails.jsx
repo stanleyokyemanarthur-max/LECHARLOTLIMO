@@ -1,7 +1,7 @@
-// src/Pages/FleetDetails.jsx
-import React, { useState, useEffect } from "react";
+
+import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import fleetData from "../data/fleetData";
+import fleetData from "../data/fleetData.js";
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import {
   ChevronRight,
@@ -16,253 +16,595 @@ import {
   Sparkles,
 } from "lucide-react";
 
-// --- Auto-slide gallery ---
-function AutoSlideGallery({ images, vehicleName }) {
+const SITE_URL = "https://www.lecharlotlimousine.com";
+
+// Keep these icons decorative. The feature text carries the actual meaning.
+const featureIcons = [
+  Armchair,
+  Sparkles,
+  Briefcase,
+  Radio,
+  Music,
+  GlassWater,
+  Users,
+];
+
+function getAbsoluteImageUrl(imagePath) {
+  if (!imagePath) return undefined;
+
+  try {
+    return new URL(imagePath, `${SITE_URL}/`).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+// Update page metadata when the selected vehicle changes.
+// Previous values are restored when the visitor leaves this page.
+function useVehiclePageMetadata(fleet) {
+  useEffect(() => {
+    if (!fleet) return undefined;
+
+    const pageUrl = `${SITE_URL}/fleet/${fleet.slug}`;
+    const title = `${fleet.name} Chauffeur Service in Atlanta | Le Charlot Limousine`;
+    const description = fleet.description;
+    const imageUrl = getAbsoluteImageUrl(fleet.mainImage);
+
+    const previousTitle = document.title;
+    document.title = title;
+
+    const managedMeta = [];
+
+    function updateMeta(selector, attributes, content) {
+      let element = document.head.querySelector(selector);
+      const wasCreated = !element;
+
+      if (!element) {
+        element = document.createElement("meta");
+        document.head.appendChild(element);
+      }
+
+      const previousContent = element.getAttribute("content");
+
+      Object.entries(attributes).forEach(([key, value]) => {
+        element.setAttribute(key, value);
+      });
+
+      element.setAttribute("content", content);
+
+      managedMeta.push({
+        element,
+        wasCreated,
+        previousContent,
+      });
+    }
+
+    updateMeta(
+      'meta[name="description"]',
+      { name: "description" },
+      description
+    );
+
+    updateMeta(
+      'meta[property="og:type"]',
+      { property: "og:type" },
+      "website"
+    );
+
+    updateMeta(
+      'meta[property="og:title"]',
+      { property: "og:title" },
+      title
+    );
+
+    updateMeta(
+      'meta[property="og:description"]',
+      { property: "og:description" },
+      description
+    );
+
+    updateMeta(
+      'meta[property="og:url"]',
+      { property: "og:url" },
+      pageUrl
+    );
+
+    updateMeta(
+      'meta[name="twitter:card"]',
+      { name: "twitter:card" },
+      "summary_large_image"
+    );
+
+    updateMeta(
+      'meta[name="twitter:title"]',
+      { name: "twitter:title" },
+      title
+    );
+
+    updateMeta(
+      'meta[name="twitter:description"]',
+      { name: "twitter:description" },
+      description
+    );
+
+    if (imageUrl) {
+      updateMeta(
+        'meta[property="og:image"]',
+        { property: "og:image" },
+        imageUrl
+      );
+
+      updateMeta(
+        'meta[name="twitter:image"]',
+        { name: "twitter:image" },
+        imageUrl
+      );
+    }
+
+    // Create or update the canonical URL.
+    let canonical = document.head.querySelector(
+      'link[rel="canonical"]'
+    );
+
+    const canonicalWasCreated = !canonical;
+    const previousCanonical = canonical?.getAttribute("href");
+
+    if (!canonical) {
+      canonical = document.createElement("link");
+      canonical.setAttribute("rel", "canonical");
+      document.head.appendChild(canonical);
+    }
+
+    canonical.setAttribute("href", pageUrl);
+
+    return () => {
+      document.title = previousTitle;
+
+      managedMeta.forEach(
+        ({ element, wasCreated, previousContent }) => {
+          if (wasCreated) {
+            element.remove();
+          } else if (previousContent === null) {
+            element.removeAttribute("content");
+          } else {
+            element.setAttribute("content", previousContent);
+          }
+        }
+      );
+
+      if (canonicalWasCreated) {
+        canonical.remove();
+      } else if (previousCanonical === null) {
+        canonical.removeAttribute("href");
+      } else {
+        canonical.setAttribute("href", previousCanonical);
+      }
+    };
+  }, [fleet]);
+}
+
+// --- Auto-slide vehicle gallery ---
+function AutoSlideGallery({ images = [], vehicleName }) {
   const [current, setCurrent] = useState(0);
 
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // No need to run a timer for zero or one image.
+    if (!images || images.length <= 1) return undefined;
 
-    const interval = setInterval(() => {
-      setCurrent((prev) => (prev + 1) % images.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [images.length]);
+    // Respect the visitor's reduced-motion preference.
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    if (prefersReducedMotion) return undefined;
+
+    const interval = window.setInterval(() => {
+      setCurrent((previous) => (previous + 1) % images.length);
+    }, 5000);
+
+    return () => window.clearInterval(interval);
+  }, [images]);
+
+  // Keep the selected index valid if the image list changes.
+  useEffect(() => {
+    if (current >= images.length) {
+      setCurrent(0);
+    }
+  }, [current, images.length]);
+
+  if (!images || images.length === 0) {
+    return (
+      <div
+        className="relative mt-0 flex h-[320px] w-full items-center justify-center overflow-hidden rounded-2xl bg-[#111] text-gray-400 md:h-[420px]"
+        role="img"
+        aria-label={`No additional ${vehicleName} photos are currently available`}
+      >
+        Additional vehicle photos coming soon
+      </div>
+    );
+  }
 
   return (
-    <div className="relative mt-0 w-full h-[320px] md:h-[420px] overflow-hidden rounded-2xl">
+    <div className="relative mt-0 h-[320px] w-full overflow-hidden rounded-2xl bg-[#111] md:h-[420px]">
       <AnimatePresence mode="wait">
         <Motion.img
           key={images[current]}
           src={images[current]}
-          alt={`${vehicleName} photo ${current + 1} of ${images.length}`}
+          alt={`${vehicleName} interior or exterior view ${current + 1}`}
           loading="lazy"
           decoding="async"
-          initial={{ opacity: 0, x: 100 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -100 }}
-          transition={{ duration: 0.8, ease: "easeInOut" }}
-          className="absolute w-full h-full object-cover"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.5, ease: "easeInOut" }}
+          className="absolute h-full w-full object-cover"
         />
       </AnimatePresence>
 
-      {/* Navigation dots */}
-      <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-2">
-        {images.map((_, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => setCurrent(idx)}
-            aria-label={`Show vehicle image ${idx + 1} of ${images.length}`}
-            aria-pressed={idx === current}
-            className={`flex min-h-11 min-w-11 items-center justify-center rounded-full transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${
-              idx === current ? "bg-[#D4AF37]" : "bg-gray-400"
-            }`}
-          >
-            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-[#111111]" />
-          </button>
-        ))}
-      </div>
+      {images.length > 1 && (
+        <div
+          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 gap-2"
+          aria-label="Vehicle photo navigation"
+        >
+          {images.map((image, index) => (
+            <button
+              key={`${image}-${index}`}
+              type="button"
+              onClick={() => setCurrent(index)}
+              aria-label={`Show ${vehicleName} photo ${index + 1} of ${images.length}`}
+              aria-pressed={index === current}
+              className={`flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${
+                index === current ? "bg-[#D4AF37]" : "bg-gray-500/80"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-full bg-[#111111]"
+              />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// --- FAQ Accordion with smooth open ---
-const FAQAccordion = ({ faqs }) => {
+// --- Accessible FAQ accordion ---
+function FAQAccordion({ faqs }) {
   const [openIndex, setOpenIndex] = useState(null);
 
   return (
-    <div className="mt-16">
-      <h3 className="text-2xl font-semibold text-white mb-6">Frequently Asked Questions</h3>
+    <section className="mt-16" aria-labelledby="vehicle-faq-heading">
+      <h2
+        id="vehicle-faq-heading"
+        className="mb-6 text-2xl font-semibold text-white"
+      >
+        Frequently Asked Questions
+      </h2>
+
       <div className="space-y-3">
         {faqs.map((faq, index) => {
           const isOpen = openIndex === index;
+          const questionId = `vehicle-faq-question-${index}`;
+          const answerId = `vehicle-faq-answer-${index}`;
+
           return (
-            <Motion.div
-              key={index}
-              layout
-              initial={false}
-              className="bg-[#111] border border-gray-800 rounded-xl overflow-hidden"
+            <div
+              key={faq.question}
+              className="overflow-hidden rounded-xl border border-gray-800 bg-[#111]"
             >
               <button
                 type="button"
                 onClick={() => setOpenIndex(isOpen ? null : index)}
-                id={`faq-question-${index}`}
+                id={questionId}
                 aria-expanded={isOpen}
-                aria-controls={`faq-answer-${index}`}
-                className="w-full flex justify-between items-center p-5 text-left  transition-colors group"
+                aria-controls={answerId}
+                className="group flex min-h-14 w-full items-center justify-between gap-4 p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37]"
               >
-                <div className="flex items-center gap-3">
+                <span className="flex items-center gap-3">
                   <Plus
-                    className={`w-5 h-5 text-[#D4AF37] transform transition-transform ${
+                    aria-hidden="true"
+                    className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${
                       isOpen ? "rotate-45" : ""
                     }`}
                   />
-                  <span className={`text-gray-200 transition-colors ${isOpen ? "text-[#D4AF37]" : ""}`}>
+
+                  <span
+                    className={`transition-colors ${
+                      isOpen ? "text-[#D4AF37]" : "text-gray-200"
+                    }`}
+                  >
                     {faq.question}
                   </span>
-                </div>
+                </span>
+
                 <ChevronRight
-                  className={`w-5 h-5 transform transition-transform ${
-                    isOpen ? "rotate-90 text-[#D4AF37]" : "text-[#D4AF37]"
+                  aria-hidden="true"
+                  className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${
+                    isOpen ? "rotate-90" : ""
                   }`}
                 />
               </button>
 
               {isOpen && (
                 <Motion.div
-                  id={`faq-answer-${index}`}
+                  id={answerId}
                   role="region"
-                  aria-labelledby={`faq-question-${index}`}
-                  layout
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.5, type: "spring", stiffness: 200, damping: 25 }}
-                  className="px-5 pb-5 text-gray-400 leading-relaxed"
+                  aria-labelledby={questionId}
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.25 }}
+                  className="px-5 pb-5 leading-relaxed text-gray-400"
                 >
                   {faq.answer}
                 </Motion.div>
               )}
-            </Motion.div>
+            </div>
           );
         })}
       </div>
-    </div>
+    </section>
   );
-};
+}
 
-// --- Main FleetDetails Page ---
+// --- Main vehicle detail page ---
 export default function FleetDetails() {
   const { slug } = useParams();
   const navigate = useNavigate();
+
   const fleet = fleetData.find((car) => car.slug === slug);
 
-  if (!fleet) {
-    return (
-      <section className=" flex flex-col items-center justify-center min-h-screen text-center bg-black text-white">
-        <h1 className="text-3xl font-bold mb-4">Vehicle not found</h1>
-        <button
-          onClick={() => navigate("/fleet")}
-          className="btn btn-gold text-black font-semibold px-6 py-2 rounded-lg transition"
-        >
-          Back to Fleet
-        </button>
-      </section>
-    );
-  }
+  // Hooks must run before any conditional return.
+  useVehiclePageMetadata(fleet);
 
   const faqs = [
     {
       question: "Can I request a specific vehicle color?",
       answer:
-        "Please contact us to confirm available vehicle colors.",
+        "Please contact our team to confirm the available vehicle colors for your requested date.",
     },
     {
-      question: "Is there Wi-Fi available in the vehicle?",
+      question: "Is Wi-Fi available in the vehicle?",
       answer:
-        "Yes, most of our premium vehicles come equipped with complimentary Wi-Fi for your convenience.",
+        "Wi-Fi availability may vary by vehicle. Please contact our team to confirm the amenities available for your selected vehicle.",
     },
     {
-      question: "Do you offer hourly booking options?",
+      question: "Do you offer hourly chauffeur services?",
       answer:
-        " our services are available for hourly, daily, and long-term bookings to suit your needs.",
+        "Hourly chauffeur arrangements can be requested by contacting our team. Availability and pricing depend on your transportation requirements.",
     },
   ];
 
-  const iconMap = [Users, Armchair, Music, GlassWater, Sparkles, Briefcase, Radio];
+  if (!fleet) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-black px-6 text-center text-white">
+        <h1 className="mb-4 text-3xl font-bold">Vehicle not found</h1>
+
+        <p className="mb-6 max-w-md text-gray-400">
+          The vehicle page you are looking for may have moved or may no longer
+          be available.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => navigate("/fleet")}
+          className="btn btn-gold rounded-lg px-6 py-3 font-semibold text-black transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
+        >
+          Return to Fleet
+        </button>
+      </main>
+    );
+  }
+
+  const pageUrl = `${SITE_URL}/fleet/${fleet.slug}`;
+  const mainImageUrl = getAbsoluteImageUrl(fleet.mainImage);
+
+  // Structured data describes the chauffeur service associated with this vehicle.
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: `${fleet.name} Chauffeur Service in Atlanta | Le Charlot Limousine`,
+        description: fleet.description,
+        isPartOf: {
+          "@id": `${SITE_URL}/#website`,
+        },
+        about: {
+          "@id": `${SITE_URL}/#organization`,
+        },
+        mainEntity: {
+          "@id": `${pageUrl}#service`,
+        },
+        ...(mainImageUrl && {
+          primaryImageOfPage: {
+            "@type": "ImageObject",
+            url: mainImageUrl,
+          },
+        }),
+      },
+      {
+        "@type": "Service",
+        "@id": `${pageUrl}#service`,
+        name: `${fleet.name} Chauffeur Service`,
+        serviceType: `${fleet.category} Chauffeur Transportation`,
+        description: fleet.description,
+        url: pageUrl,
+        provider: {
+          "@id": `${SITE_URL}/#organization`,
+        },
+        areaServed: [
+          {
+            "@type": "City",
+            name: "Atlanta",
+          },
+          {
+            "@type": "State",
+            name: "Georgia",
+          },
+        ],
+        ...(mainImageUrl && {
+          image: mainImageUrl,
+        }),
+      },
+    ],
+  };
 
   return (
     <main className="lc-vehicle-detail min-h-screen text-gray-300">
-      <button
-        type="button"
-        onClick={() => navigate("/fleet")}
-        className="lc-vehicle-back flex items-center gap-2"
-      >
-        <ArrowLeft className="w-5 h-5" />
-        Back to Fleet
-      </button>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(structuredData).replace(/</g, "\\u003c"),
+        }}
+      />
 
-      {/* Top Layout: Car + Gallery */}
-      <div className="lc-vehicle-gallery flex flex-col md:flex-row items-center md:items-start gap-10">
-        <Motion.img
-          src={fleet.mainImage}
-          alt={fleet.name}
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          loading="eager"
-          decoding="async"
-          className="lc-vehicle-main-image w-full md:w-1/2 object-contain"
-        />
-        <div className="w-full md:w-1/2">
-          <AutoSlideGallery images={fleet.gallery} vehicleName={fleet.name} />
-        </div>
-      </div>
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto max-w-7xl px-4">
         <button
           type="button"
-          onClick={() => navigate("/reserve")}
-          className="lc-button"
+          onClick={() => navigate("/fleet")}
+          className="lc-vehicle-back flex min-h-11 items-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
         >
-          Reserve this vehicle <span aria-hidden="true">↗</span>
+          <ArrowLeft aria-hidden="true" className="h-5 w-5" />
+          Back to Fleet
         </button>
-      </div>
 
-      {/* Vehicle Details */}
-      <div className="lc-vehicle-copy">
-        <p className="lc-kicker">{fleet.category}</p>
-        <h1 className="mb-4 text-4xl font-semibold text-white md:text-5xl">
-          {fleet.name}
-        </h1>
-
-        <p className="mb-10 max-w-3xl text-gray-400 leading-relaxed">{fleet.description}</p>
-
-        <div className="lc-vehicle-specs grid md:grid-cols-2 gap-10 mb-12">
-          <div>
-            <h3 className="text-lg font-semibold text-white mb-3">
-              Capacity & Luggage
-            </h3>
-            <ul className="space-y-2 text-gray-400">
-              <li>👥 {fleet.capacity}</li>
-              <li>🧳 {fleet.luggage}</li>
-            </ul>
+        {/* Main vehicle image and gallery */}
+        <section
+          className="lc-vehicle-gallery flex flex-col items-center gap-10 md:flex-row md:items-start"
+          aria-label={`${fleet.name} vehicle photographs`}
+        >
+          <div className="w-full md:w-1/2">
+            <Motion.img
+              src={fleet.mainImage}
+              alt={`${fleet.name} chauffeur vehicle`}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              className="lc-vehicle-main-image w-full object-contain"
+            />
           </div>
 
-          <div>
-            <h3 className="text-lg font-semibold text-white mb-3">Key Features</h3>
-            <ul className="space-y-3 text-gray-300">
-              {fleet.features.map((feature, idx) => {
-                const Icon = iconMap[idx % iconMap.length];
-                return (
-                  <li key={idx} className="flex items-center gap-3">
-                    <Icon className="w-5 h-5 text-[#D4AF37]" />
-                    <span>{feature}</span>
-                  </li>
-                );
-              })}
-            </ul>
+          <div className="w-full md:w-1/2">
+            <AutoSlideGallery
+              images={fleet.gallery}
+              vehicleName={fleet.name}
+            />
           </div>
+        </section>
+
+        {/* Reservation action */}
+        <div className="mx-auto mt-8 max-w-7xl">
+          <button
+            type="button"
+            onClick={() => navigate("/reserve")}
+            className="lc-button min-h-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
+          >
+            Reserve this vehicle <span aria-hidden="true">↗</span>
+          </button>
         </div>
 
-      
+        {/* Vehicle information */}
+        <section className="lc-vehicle-copy mt-12">
+          <p className="lc-kicker">{fleet.category}</p>
 
-        {/* FAQ Section */}
+          <h1 className="mb-4 text-4xl font-semibold text-white md:text-5xl">
+            {fleet.name}
+          </h1>
+
+          <p className="mb-10 max-w-3xl leading-relaxed text-gray-400">
+            {fleet.description}
+          </p>
+
+          <div className="lc-vehicle-specs mb-12 grid gap-10 md:grid-cols-2">
+            <section aria-labelledby="vehicle-capacity-heading">
+              <h2
+                id="vehicle-capacity-heading"
+                className="mb-3 text-lg font-semibold text-white"
+              >
+                Capacity &amp; Luggage
+              </h2>
+
+              <ul className="space-y-3 text-gray-400">
+                <li className="flex items-start gap-3">
+                  <Users
+                    aria-hidden="true"
+                    className="mt-0.5 h-5 w-5 shrink-0 text-[#D4AF37]"
+                  />
+                  <span>{fleet.capacity}</span>
+                </li>
+
+                <li className="flex items-start gap-3">
+                  <Briefcase
+                    aria-hidden="true"
+                    className="mt-0.5 h-5 w-5 shrink-0 text-[#D4AF37]"
+                  />
+                  <span>{fleet.luggage}</span>
+                </li>
+              </ul>
+            </section>
+
+            <section aria-labelledby="vehicle-features-heading">
+              <h2
+                id="vehicle-features-heading"
+                className="mb-3 text-lg font-semibold text-white"
+              >
+                Key Features
+              </h2>
+
+              <ul className="space-y-3 text-gray-300">
+                {fleet.features.map((feature, index) => {
+                  const Icon =
+                    featureIcons[index % featureIcons.length];
+
+                  return (
+                    <li
+                      key={`${fleet.slug}-feature-${index}`}
+                      className="flex items-start gap-3"
+                    >
+                      <Icon
+                        aria-hidden="true"
+                        className="mt-0.5 h-5 w-5 shrink-0 text-[#D4AF37]"
+                      />
+                      <span>{feature}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        {/* Frequently asked questions */}
         <FAQAccordion faqs={faqs} />
       </div>
 
-      {/* Chauffeur Section */}
-      <div className="max-w-6xl mx-auto mt-24 flex flex-col md:flex-row items-center gap-10">
+      {/* General chauffeur service call to action */}
+      <section className="mx-auto mt-24 flex max-w-6xl flex-col items-center gap-10 px-4 md:flex-row">
         <div className="flex-1">
-          <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">
+          <h2 className="mb-4 text-3xl font-bold text-white md:text-4xl">
             Chauffeur Services for Every Occasion
           </h2>
-          <p className="text-gray-400 leading-relaxed mb-6">
-            Whether you’re heading to a business meeting, airport, wedding, or night out,
-            our professional chauffeurs ensure a seamless, comfortable, and stylish
-            journey. Experience exceptional service and unmatched luxury in every mile.
+
+          <p className="mb-6 leading-relaxed text-gray-400">
+            Whether you are travelling to an airport, attending a business
+            meeting, or arranging transportation for a special occasion,
+            Le Charlot Limousine offers chauffeured transportation across
+            the Atlanta metropolitan area. Contact our team to discuss
+            your journey and vehicle requirements.
           </p>
-          <button onClick={() => navigate("/reserve")} className="btn btn-gold min-h-12 text-black font-semibold py-3 px-8 rounded-md transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]">
+
+          <button
+            type="button"
+            onClick={() => navigate("/reserve")}
+            className="btn btn-gold min-h-12 rounded-md px-8 py-3 font-semibold text-black transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
+          >
             Book Your Ride
           </button>
         </div>
@@ -270,16 +612,17 @@ export default function FleetDetails() {
         <div className="flex-1">
           <Motion.img
             src="/images/Flying.jpg"
-            alt="Chauffeur service airport"
+            alt="Chauffeur transportation for airport and private travel"
             loading="lazy"
             decoding="async"
-            initial={{ opacity: 0, x: 50 }}
+            initial={{ opacity: 0, x: 30 }}
             whileInView={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.8 }}
-            className="rounded-2xl shadow-xl w-full object-cover"
+            viewport={{ once: true }}
+            transition={{ duration: 0.6 }}
+            className="w-full rounded-2xl object-cover shadow-xl"
           />
         </div>
-      </div>
+      </section>
     </main>
   );
 }

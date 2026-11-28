@@ -1,6 +1,3 @@
-import React from "react";
-import { useNavigate } from "react-router-dom";
-
 
 const fleetData = [
   {
@@ -15,7 +12,7 @@ const fleetData = [
       "/images/escaPM.png",
     ],
     description:
-      "The Cadillac Escalade is a flagship luxury SUV designed for executive airport transfers and high-profile travel. Featuring premium captain’s leather seats, a refined suspension, and a whisper-quiet cabin. The Cadillac Escalade delivers comfort, privacy, and presence on every journey.",
+      "The Cadillac Escalade is a flagship luxury SUV designed for executive airport transfers and high-profile travel. Featuring premium captain’s leather seats, a refined suspension, and a whisper-quiet cabin, the Cadillac Escalade delivers comfort, privacy, and presence on every journey.",
     capacity: "1–6 passengers",
     luggage: "6–10 suitcases",
     features: [
@@ -30,7 +27,7 @@ const fleetData = [
     id: 2,
     slug: "chevrolet-suburban",
     name: "Chevrolet Suburban",
-    category: "Full-Size SUV ",
+    category: "Full-Size SUV",
     mainImage: "/images/chevro.jpg",
     gallery: [
       "/images/seat-chvy.jpg",
@@ -38,7 +35,7 @@ const fleetData = [
       "/images/sub.png",
     ],
     description:
-      "The Chevrolet Suburban is the industry standard for group airport transfers and corporate transportation. With captain’s leather seats, extended legroom, and exceptional cargo capacity.",
+      "The Chevrolet Suburban is designed for group airport transfers and corporate transportation, offering captain’s leather seating, extended legroom, and generous cargo capacity.",
     capacity: "1–6 passengers",
     luggage: "6–10 suitcases",
     features: [
@@ -61,9 +58,9 @@ const fleetData = [
       "/images/Sprinter-.jpg",
     ],
     description:
-      "The Mercedes-Benz Sprinter Van is ideal for corporate groups, event transportation, and group travels. It features forward-facing high-back seating, generous headroom, and a smooth ride designed for longer journeys.",
+      "The Mercedes-Benz Sprinter Van is ideal for corporate groups, event transportation, and group travel. It features forward-facing high-back seating, generous headroom, and a smooth ride designed for longer journeys.",
     capacity: "11–15 passengers",
-    luggage: "10–12 large suitcases or 12–14 small luggages",
+    luggage: "10–12 large suitcases or 12–14 small bags",
     features: [
       "Forward-facing high-back seating",
       "Independent rear climate control",
@@ -76,7 +73,7 @@ const fleetData = [
     id: 4,
     slug: "gmc-yukon-denali",
     name: "GMC Yukon Denali",
-    category: "Luxury SUV · 1–7 Passenger",
+    category: "Luxury SUV",
     mainImage: "/images/degmc.jpg",
     gallery: [
       "/images/gmcint.jpg",
@@ -84,7 +81,7 @@ const fleetData = [
       "/images/GMC suv.png",
     ],
     description:
-      "The GMC Yukon Denali blends refined luxury with powerful performance. Configured with captain’s leather seats and a spacious interior, It is a discreet yet premium option for corporate and VIP transportation.",
+      "The GMC Yukon Denali blends refined luxury with powerful performance. Configured with captain’s leather seats and a spacious interior, it is a discreet yet premium option for corporate and VIP transportation.",
     capacity: "1–7 passengers",
     luggage: "6–10 suitcases",
     features: [
@@ -99,7 +96,7 @@ const fleetData = [
     id: 5,
     slug: "stretch-limo-10",
     name: "Stretch Limousine",
-    category: "Stretch Limo · 8–10 Passenger",
+    category: "Stretch Limousine",
     mainImage: "/images/suburban.png",
     gallery: [
       "/images/seat-chvy.jpg",
@@ -119,6 +116,5 @@ const fleetData = [
     ],
   },
 ];
-
 
 export default fleetData;
