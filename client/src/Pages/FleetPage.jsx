@@ -2,7 +2,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import PageHero from "../Components/PageHero";
-import fleetData from "../data/fleetData.js";
+import fleetData from "../data/fleetData";
 import {
   Users,
   Briefcase,
