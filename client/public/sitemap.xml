@@ -22,8 +22,13 @@
     <loc>https://www.lecharlotlimousine.com/reserve</loc>
     <priority>0.8</priority>
   </url>
+  <url>
+    <loc>https://www.lecharlotlimousine.com/about</loc>
+  </url>
+  <url>
+    <loc>https://www.lecharlotlimousine.com/contact</loc>
+  </url>
 
-  <!-- Service pages -->
   <url>
     <loc>https://www.lecharlotlimousine.com/services/airport-services</loc>
     <priority>0.8</priority>
