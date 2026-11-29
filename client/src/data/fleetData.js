@@ -35,7 +35,7 @@ const fleetData = [
       "/images/sub.png",
     ],
     description:
-      "The Chevrolet Suburban is designed for group airport transfers and corporate transportation, offering captain’s leather seating, extended legroom, and generous cargo capacity.",
+      "The Chevrolet Suburban is designed for group airport transportations and corporate transportation, offering captain’s leather seating, extended legroom, and generous cargo capacity.",
     capacity: "1–6 passengers",
     luggage: "6–10 suitcases",
     features: [
