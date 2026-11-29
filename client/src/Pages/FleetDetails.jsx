@@ -39,8 +39,6 @@ function getAbsoluteImageUrl(imagePath) {
   }
 }
 
-// Update page metadata when the selected vehicle changes.
-// Previous values are restored when the visitor leaves this page.
 function useVehiclePageMetadata(fleet) {
   useEffect(() => {
     if (!fleet) return undefined;
@@ -253,9 +251,8 @@ function AutoSlideGallery({ images = [], vehicleName }) {
               onClick={() => setCurrent(index)}
               aria-label={`Show ${vehicleName} photo ${index + 1} of ${images.length}`}
               aria-pressed={index === current}
-              className={`flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${
-                index === current ? "bg-[#D4AF37]" : "bg-gray-500/80"
-              }`}
+              className={`flex min-h-11 min-w-11 items-center justify-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${index === current ? "bg-[#D4AF37]" : "bg-gray-500/80"
+                }`}
             >
               <span
                 aria-hidden="true"
@@ -304,15 +301,13 @@ function FAQAccordion({ faqs }) {
                 <span className="flex items-center gap-3">
                   <Plus
                     aria-hidden="true"
-                    className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${
-                      isOpen ? "rotate-45" : ""
-                    }`}
+                    className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${isOpen ? "rotate-45" : ""
+                      }`}
                   />
 
                   <span
-                    className={`transition-colors ${
-                      isOpen ? "text-[#D4AF37]" : "text-gray-200"
-                    }`}
+                    className={`transition-colors ${isOpen ? "text-[#D4AF37]" : "text-gray-200"
+                      }`}
                   >
                     {faq.question}
                   </span>
@@ -320,9 +315,8 @@ function FAQAccordion({ faqs }) {
 
                 <ChevronRight
                   aria-hidden="true"
-                  className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${
-                    isOpen ? "rotate-90" : ""
-                  }`}
+                  className={`h-5 w-5 shrink-0 text-[#D4AF37] transition-transform ${isOpen ? "rotate-90" : ""
+                    }`}
                 />
               </button>
 
@@ -360,19 +354,31 @@ export default function FleetDetails() {
 
   const faqs = [
     {
-      question: "Can I request a specific vehicle color?",
-      answer:
-        "Please contact our team to confirm the available vehicle colors for your requested date.",
+      question: `How many passengers can the ${fleet.name} accommodate?`,
+      answer: `The ${fleet.name} is listed with a passenger capacity of ${fleet.capacity}. If you are travelling with a larger group or have special seating requirements, please contact our team before booking.`,
     },
     {
-      question: "Is Wi-Fi available in the vehicle?",
-      answer:
-        "Wi-Fi availability may vary by vehicle. Please contact our team to confirm the amenities available for your selected vehicle.",
+      question: `How much luggage can the ${fleet.name} carry?`,
+      answer: `The listed luggage capacity for the ${fleet.name} is ${fleet.luggage}. Actual capacity may depend on the number of passengers and the size of their bags. Please confirm your luggage requirements with our team before your journey.`,
+    },
+    {
+      question: `Can I book the ${fleet.name} for airport transportation in Atlanta?`,
+      answer: `Yes. You can request the ${fleet.name} for airport transportation in the Atlanta metropolitan area. Please provide your pickup location, destination, travel date and flight details when making your reservation.`,
     },
     {
       question: "Do you offer hourly chauffeur services?",
       answer:
-        "Hourly chauffeur arrangements can be requested by contacting our team. Availability and pricing depend on your transportation requirements.",
+        "Yes, you can request an hourly or as-directed chauffeur arrangement. These bookings are handled by inquiry, with availability and pricing depending on your schedule, journey requirements and selected vehicle.",
+    },
+    {
+      question: `Can I request a specific ${fleet.name} or vehicle configuration?`,
+      answer:
+        "You can request your preferred vehicle when contacting our team. Vehicle availability, seating configuration, colour and specific amenities must be confirmed before your reservation is finalized.",
+    },
+    {
+      question: "How do I reserve this vehicle?",
+      answer:
+        "Use the Reserve This Vehicle option on this page or contact Le Charlot Limousine directly. Share your travel date, pickup and drop-off locations, passenger count and any special requirements so the team can assist with availability and pricing.",
     },
   ];
 
