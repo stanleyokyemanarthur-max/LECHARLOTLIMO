@@ -19,6 +19,7 @@ import DriverDashboard from "./Pages/driver/DriverDashboard";
 import ProtectedRoute from "./Components/ProtectedRoute";
 import BookingAuthGate from "./Components/BookingAuthGate";
 import AdminLayout from "./Pages/admin/AdminLayout";
+import AdminDesignSystem from "./Pages/admin/AdminDesignSystem";
 import DriverLayout from "./Pages/driver/DriverLayout";
 import AdminRoute from "./Components/AdminRoute";
 import AdminBookings from "./Pages/admin/AdminBookings";
@@ -156,6 +157,7 @@ function App() {
               }
             >
               <Route path="dashboard" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDashboard /></ProtectedRoute>} />
+              <Route path="design-system" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDesignSystem /></ProtectedRoute>} />
               <Route path="bookings" element={<ProtectedRoute allowedRoles={["admin"]}><AdminBookings /></ProtectedRoute>} />
               <Route path="users" element={<ProtectedRoute allowedRoles={["admin"]}><AdminUsers /></ProtectedRoute>} />
               <Route path="cars" element={<ProtectedRoute allowedRoles={["admin"]}><AdminCars /></ProtectedRoute>} />

@@ -1,8 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate, Outlet, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
-  Flag,
   Radio,
   Users,
   Car,
@@ -13,214 +12,228 @@ import {
   X,
 } from "lucide-react";
 
+import AdminThemeSwitcher from "./theme/AdminThemeSwitcher";
+import { AdminThemeProvider } from "./theme/AdminThemeProvider";
+import "./admin-design-system.css";
+
+const menuItems = [
+  {
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    path: "/admin/dashboard",
+  },
+  {
+    label: "Bookings",
+    icon: Car,
+    path: "/admin/bookings",
+  },
+  {
+    label: "Users",
+    icon: Users,
+    path: "/admin/users",
+  },
+  {
+    label: "Cars",
+    icon: Car,
+    path: "/admin/cars",
+  },
+  {
+    label: "Broadcast",
+    icon: Radio,
+    path: "/admin/broadcast",
+  },
+  {
+    label: "Rewards",
+    icon: GiftIcon,
+    path: "/admin/rewards",
+  },
+];
+
 export default function AdminLayout() {
+  return (
+    <AdminThemeProvider>
+      <AdminShell />
+    </AdminThemeProvider>
+  );
+}
+
+function AdminShell() {
   const navigate = useNavigate();
   const location = useLocation();
-
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const mobileSidebarRef = useRef(null);
+  const mobileMenuButtonRef = useRef(null);
+  const mobileCloseButtonRef = useRef(null);
 
   const handleLogout = () => {
     localStorage.removeItem("token");
     navigate("/login");
   };
 
-  const isActive = (path) => location.pathname.includes(path);
+  const isActive = (path) =>
+    location.pathname === path || location.pathname.startsWith(`${path}/`);
 
-  const menuItems = [
-    {
-      label: "Dashboard",
-      icon: LayoutDashboard,
-      path: "/admin/dashboard",
-    },
-    {
-      label: "Bookings",
-      icon: Car,
-      path: "/admin/bookings",
-    },
-    {
-      label: "Users",
-      icon: Users,
-      path: "/admin/users",
-    },
-    {
-      label: "Cars",
-      icon: Car,
-      path: "/admin/cars",
-    },
-    {
-      label: "Broadcast",
-      icon: Radio,
-      path: "/admin/broadcast",
-    },
-    {
-      label: "Rewards",
-      icon: GiftIcon,
-      path: "/admin/rewards",
-    },
-    // {
-    //   label: "Milestones",
-    //   icon: Flag,
-    //   path: "/admin/milestones",
-    // },
-  ];
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    mobileCloseButtonRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [sidebarOpen]);
+
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+    mobileMenuButtonRef.current?.focus();
+  };
+
+  const renderNavItems = (mobile = false) =>
+    menuItems.map((item) => {
+      const Icon = item.icon;
+      const active = isActive(item.path);
+
+      return (
+        <button
+          key={item.path}
+          type="button"
+          onClick={() => {
+            navigate(item.path);
+            if (mobile) setSidebarOpen(false);
+          }}
+          className="admin-shell__nav-item"
+          aria-current={active ? "page" : undefined}
+        >
+          <Icon className="admin-shell__nav-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
+          <span>{item.label}</span>
+        </button>
+      );
+    });
 
   return (
-    <div className="flex min-h-screen mt-16 md:mt-20 lg:mt-36 bg-[#0b0b0b] text-white">
-
-      {/* ================= MOBILE OVERLAY ================= */}
+    <div className="admin-app admin-shell flex min-h-screen mt-[4.7rem] lg:mt-24">
       {sidebarOpen && (
-        <div
-          className="fixed inset-0 bg-black/60 z-40 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
+        <button
+          type="button"
+          className="admin-shell__overlay fixed inset-0 z-[10000] lg:hidden"
+          aria-label="Close admin navigation"
+          onClick={closeSidebar}
         />
       )}
 
-      {/* ================= MOBILE SIDEBAR ================= */}
-    <aside
-  className={`fixed mt-20 top-0 left-0 h-full w-72
-  bg-[#111111]
-  border-r border-gray-800
-  z-50
-  flex flex-col
-  transform transition-transform duration-300
-  lg:hidden
-  ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
->
-        <div className="flex items-center justify-between p-5 border-b border-gray-800">
-          <h2 className="text-2xl font-bold text-[#D4AF37]">
-            Admin Panel
-          </h2>
-
-          <button onClick={() => setSidebarOpen(false)}>
-            <X className="w-6 h-6 text-white" />
+      <aside
+        id="mobile-admin-navigation"
+        ref={mobileSidebarRef}
+        aria-label="Admin navigation"
+        aria-hidden={!sidebarOpen}
+        inert={!sidebarOpen}
+        className={`admin-shell__sidebar fixed left-0 top-0 z-[10001] flex h-full w-72 flex-col border-r transition-transform duration-300 lg:hidden ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between border-b border-[var(--admin-border)] p-5">
+          <h2 className="admin-shell__brand text-2xl font-bold">Admin Panel</h2>
+          <button
+            ref={mobileCloseButtonRef}
+            type="button"
+            className="admin-shell__icon-button"
+            aria-label="Close admin navigation"
+            onClick={closeSidebar}
+          >
+            <X size={20} aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto flex flex-col p-4 space-y-3">
-
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <button
-                key={item.path}
-                onClick={() => {
-                  navigate(item.path);
-                  setSidebarOpen(false);
-                }}
-                className={`flex items-center gap-3 px-4 py-3 rounded-lg transition font-semibold
-                ${
-                  isActive(item.path)
-                    ? "bg-[#D4AF37]/30"
-                    : "hover:bg-[#d8c305c5]/20"
-                }`}
-              >
-                <Icon className="w-5 h-5 text-[#D4AF37]" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
+        <nav className="flex flex-1 flex-col space-y-2 overflow-y-auto p-4">
+          {renderNavItems(true)}
           <button
+            type="button"
             onClick={() => {
               navigate("/");
               setSidebarOpen(false);
             }}
-            className="flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-[#d8c305c5]/20 transition font-semibold mt-4"
+            className="admin-shell__nav-item mt-4"
           >
-            <ArrowLeftCircle className="w-5 h-5 text-[#D4AF37]" />
-            Back to Site
+            <ArrowLeftCircle className="admin-shell__nav-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
+            <span>Back to Site</span>
           </button>
         </nav>
 
-        <div className="mt-auto p-4">
+        <div className="mt-auto border-t border-[var(--admin-border)] p-4">
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-black font-semibold py-3 rounded-lg hover:bg-[#b5a004] transition"
+            className="admin-button admin-button--primary admin-button--block"
           >
-            <LogOut className="w-4 h-4" />
-            Logout
+            <LogOut size={16} aria-hidden="true" />
+            <span>Logout</span>
           </button>
         </div>
       </aside>
 
-      {/* ================= DESKTOP SIDEBAR ================= */}
-      <aside className="hidden lg:flex w-64 bg-[#111111] border-r border-gray-800 flex-col p-6">
-
-        <h2 className="text-2xl font-bold text-[#D4AF37] mb-8">
-          Admin Panel
-        </h2>
-
-        <nav className="flex flex-col space-y-4">
-
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-
-            return (
-              <button
-                key={item.path}
-                onClick={() => navigate(item.path)}
-                className={`flex items-center gap-3 px-3 py-4 rounded-lg transition font-semibold
-                ${
-                  isActive(item.path)
-                    ? "bg-[#D4AF37]/30"
-                    : "hover:bg-[#d8c305c5]/20"
-                }`}
-              >
-                <Icon className="w-5 h-5 text-[#D4AF37]" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
+      <aside
+        aria-label="Admin navigation"
+        className="admin-shell__sidebar hidden w-64 flex-col border-r p-6 lg:flex"
+      >
+        <h2 className="admin-shell__brand mb-8 text-2xl font-bold">Admin Panel</h2>
+        <nav className="flex flex-col space-y-2">
+          {renderNavItems()}
           <button
+            type="button"
             onClick={() => navigate("/")}
-            className="flex items-center gap-3 px-3 py-4 rounded-lg hover:bg-[#d8c305c5]/20 transition font-semibold mt-3"
+            className="admin-shell__nav-item mt-4"
           >
-            <ArrowLeftCircle className="w-5 h-5 text-[#D4AF37]" />
-            Back to Site
+            <ArrowLeftCircle className="admin-shell__nav-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
+            <span>Back to Site</span>
           </button>
         </nav>
-
         <div className="mt-auto">
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 bg-[#D4AF37] text-black font-semibold py-3 rounded-lg hover:bg-[#b5a004] transition"
+            className="admin-button admin-button--primary admin-button--block"
           >
-            <LogOut className="w-4 h-4" />
-            Logout
+            <LogOut size={16} aria-hidden="true" />
+            <span>Logout</span>
           </button>
         </div>
       </aside>
 
-      {/* ================= MAIN ================= */}
-      <main className="flex-1 flex flex-col min-w-0">
-
-        {/* Header */}
-        <header className="sticky top-0 z-30 mt-6 h-14 lg:h-16 bg-[#111111]/90 backdrop-blur-md border-b border-gray-800 flex items-center justify-between px-4 lg:px-8">
-
+      <main className="flex min-w-0 flex-1 flex-col">
+        <header className="admin-shell__header sticky top-[4.7rem] z-30 mt-6 flex h-14 items-center justify-between border-b px-4 lg:top-24 lg:h-16 lg:px-8">
           <div className="flex items-center gap-3">
-
             <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              className="admin-shell__icon-button lg:hidden"
+              aria-label="Open admin navigation"
+              aria-expanded={sidebarOpen}
+              aria-controls="mobile-admin-navigation"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg hover:bg-gray-800 transition"
             >
-              <Menu className="w-6 h-6 text-[#D4AF37]" />
+              <Menu size={20} aria-hidden="true" />
             </button>
-
-            <h1 className="text-lg lg:text-xl font-semibold text-[#D4AF37]">
+            <p className="text-lg font-semibold text-[var(--admin-text)] lg:text-xl">
               Welcome, Admin
-            </h1>
-
+            </p>
           </div>
-
+          <AdminThemeSwitcher />
         </header>
 
-        {/* Page Content */}
-        <div className="flex-1 overflow-y-auto bg-[#0b0b0b] p-3 sm:p-5 lg:p-8">
+        <div className="admin-shell__content flex-1 overflow-y-auto p-3 sm:p-5 lg:p-8">
           <Outlet />
         </div>
-
       </main>
     </div>
   );

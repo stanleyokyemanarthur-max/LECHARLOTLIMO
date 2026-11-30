@@ -14,6 +14,37 @@
 
   <meta name="theme-color" content="#0B0B0B" />
 
+  <script>
+    (() => {
+      if (!/^\/admin(?:\/|$)/i.test(window.location.pathname)) return;
+
+      const storageKey = "le-charlot-admin-theme";
+      const validPreferences = ["light", "dark", "system"];
+      let preference = "system";
+
+      try {
+        const storedPreference = window.localStorage.getItem(storageKey);
+        if (validPreferences.includes(storedPreference)) {
+          preference = storedPreference;
+        }
+      } catch {
+        preference = "system";
+      }
+
+      const systemPrefersDark = window.matchMedia(
+        "(prefers-color-scheme: dark)"
+      ).matches;
+      const resolvedTheme =
+        preference === "system"
+          ? systemPrefersDark
+            ? "dark"
+            : "light"
+          : preference;
+
+      document.documentElement.dataset.adminTheme = resolvedTheme;
+      document.documentElement.dataset.adminThemePreference = preference;
+    })();
+  </script>
 
   <link rel="canonical" href="https://www.lecharlotlimousine.com/" />
 
