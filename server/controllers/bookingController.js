@@ -2,20 +2,49 @@
 import Booking from "../models/Booking.js";
 import Car from "../models/Car.js";
 import User from "../models/User.js";
-import Reward from "../models/Reward.js";
-
-import { evaluateMilestonesForUser } from "../services/milestone.service.js";
 import mongoose from "mongoose";
 import { sendEmail } from "../lib/sendEmail.js"; // ✅ adjust path if needed
 import { calculateBookingPricing } from "../services/bookingPricing.js";
 import { emailShell } from "../lib/emailShell.js";
+import {
+  generateGuestAccessToken,
+  getGuestAccessExpiry,
+  hashGuestAccessToken,
+} from "../services/guestAccess.js";
+import {
+  serializeCustomerBooking,
+  serializeStaffBooking,
+} from "../utils/bookingSerializer.js";
+import { assertBookingAccess } from "../middleware/bookingOwnership.js";
+import { escapeHtml, getBookingContact } from "../utils/bookingContact.js";
+import { ensureStripeSessionClosedForCancellation } from "../services/stripeCheckout.js";
+import {
+  buildTripIntervals,
+  countFleetOverlaps,
+  lockFleetAvailability,
+  runWithTransactionRetry,
+} from "../services/bookingAvailability.js";
+import {
+  INITIAL_BOOKING_HOLD_MS,
+  isBookingPaymentExpired,
+  paymentDeadlineFilter,
+} from "../services/bookingDeadlines.js";
+import {
+  attachRewardToBooking,
+  consumeRewardForBooking,
+  isLockedFreeRideReward,
+  lockRewardForBooking,
+  releaseRewardForBooking,
+} from "../services/rewardLifecycle.js";
+import { resolveBookingFinancialState } from "../services/resolveBookingFinancialState.js";
 /* 
 ==============================
- 🧾 CREATE BOOKING (user only)
+ 🧾 CREATE BOOKING (customer or guest)
 ==============================
 */
 export const createBooking = async (req, res) => {
   const session = await mongoose.startSession();
+  let requestedGuestAccessHash = null;
 
   try {
     const {
@@ -30,7 +59,52 @@ export const createBooking = async (req, res) => {
       passengers,
       luggage,
       rewardId,
+      guestDetails,
+      guestAccessTokenHash,
     } = req.body;
+
+    if (req.guestBooking || (req.user?.role && req.user.role !== "customer")) {
+      return res.status(403).json({ error: "Customer account or guest details required" });
+    }
+
+    const isGuest = !req.user;
+    let guestContact = null;
+
+    if (isGuest) {
+      if (guestAccessTokenHash !== undefined) {
+        if (
+          typeof guestAccessTokenHash !== "string" ||
+          !/^[a-f0-9]{64}$/i.test(guestAccessTokenHash)
+        ) {
+          return res.status(400).json({ error: "Invalid guest access hash" });
+        }
+        requestedGuestAccessHash = guestAccessTokenHash.toLowerCase();
+      }
+      const fullName = typeof guestDetails?.fullName === "string"
+        ? guestDetails.fullName.trim()
+        : "";
+      const email = typeof guestDetails?.email === "string"
+        ? guestDetails.email.trim().toLowerCase()
+        : "";
+      const phone = typeof guestDetails?.phone === "string"
+        ? guestDetails.phone.trim()
+        : "";
+
+      if (fullName.length < 2) {
+        return res.status(400).json({ error: "Guest full name is required" });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: "Valid guest email is required" });
+      }
+      if (phone.replace(/\D/g, "").length < 7) {
+        return res.status(400).json({ error: "Valid guest phone is required" });
+      }
+      if (rewardId) {
+        return res.status(400).json({ error: "Guest bookings cannot use rewards" });
+      }
+
+      guestContact = { fullName, email, phone };
+    }
 
     if (!car || !pickupLocation || !dropoffLocation || !pickupDate) {
       return res.status(400).json({ error: "All booking fields are required." });
@@ -40,22 +114,53 @@ export const createBooking = async (req, res) => {
       return res.status(400).json({ error: "Invalid car ID." });
     }
 
-    const start = new Date(pickupDate);
-    const end = dropoffDate ? new Date(dropoffDate) : null;
+    const intervals = buildTripIntervals({
+      pickupDate,
+      dropoffDate,
+      tripType: tripType || "oneWay",
+      returnTrip,
+    });
+    const start = intervals[0].start;
+    const end = intervals[0].end;
+    const now = new Date();
 
     // ✅ FIXED duplicate check
-    const existingPending = await Booking.findOne({
-      user: req.user._id,
+    let existingPendingQuery = Booking.findOne({
+      ...(isGuest
+        ? { user: null, "guestDetails.email": guestContact.email }
+        : { user: req.user._id }),
       car,
       status: "pending",
       paymentStatus: "awaiting_payment",
       pickupDate: start,
+      ...paymentDeadlineFilter(now),
     });
+    if (isGuest && requestedGuestAccessHash) {
+      existingPendingQuery = existingPendingQuery.select("+guestTokenHash");
+    }
+    const existingPending = await existingPendingQuery;
 
     if (existingPending) {
+      if (isGuest) {
+        if (
+          requestedGuestAccessHash &&
+          existingPending.guestTokenHash === requestedGuestAccessHash
+        ) {
+          return res.status(409).json({
+            resumePayment: true,
+            booking: serializeCustomerBooking(existingPending),
+            message: "This guest booking is already awaiting payment.",
+          });
+        }
+
+        return res.status(409).json({
+          error: "A booking with these trip details is already awaiting payment.",
+        });
+      }
+
       return res.status(409).json({
         resumePayment: true,
-        booking: existingPending,
+        booking: serializeCustomerBooking(existingPending),
         message: "You already have a booking awaiting payment.",
       });
     }
@@ -65,6 +170,15 @@ export const createBooking = async (req, res) => {
 
     if (!carData.fleetKey) {
       return res.status(400).json({ error: "Missing fleetKey" });
+    }
+
+    const totalUnits = Number(carData.totalUnits);
+    if (!Number.isInteger(totalUnits) || totalUnits < 1) {
+      return res.status(400).json({ error: "Invalid fleet capacity" });
+    }
+
+    if (rewardId && !mongoose.Types.ObjectId.isValid(rewardId)) {
+      return res.status(400).json({ error: "Invalid reward ID" });
     }
 
     const bookingPricing = await calculateBookingPricing({
@@ -82,20 +196,42 @@ export const createBooking = async (req, res) => {
       throw new Error("INVALID_BOOKING_PRICE");
     }
 
+    const returnEnd = intervals[1]?.end || end;
+    const guestAccessEnd = returnEnd;
+
     let createdBooking;
+    let guestAccessToken = null;
+    let persistedGuestAccessHash = null;
 
-    await session.withTransaction(async () => {
-      const activeStatuses = ["pending", "confirmed", "enroute"];
+    if (isGuest) {
+      if (requestedGuestAccessHash) {
+        persistedGuestAccessHash = requestedGuestAccessHash;
+      } else {
+        guestAccessToken = generateGuestAccessToken();
+        persistedGuestAccessHash = hashGuestAccessToken(guestAccessToken);
+      }
+    }
 
-      // ✅ FIXED overlap query
-      const overlap = await Booking.countDocuments({
-        car,
-        status: { $in: activeStatuses },
-        pickupDate: { $lt: end || start },
-        dropoffDate: { $gt: start },
-      }).session(session);
+    await runWithTransactionRetry(session, async () => {
+      await lockFleetAvailability(carData.fleetKey, session);
 
-      if (overlap >= carData.totalUnits) {
+      const lockedReward = rewardId
+        ? await lockRewardForBooking({
+            rewardId,
+            userId: req.user._id,
+            now,
+            session,
+          })
+        : null;
+
+      const overlap = await countFleetOverlaps({
+        fleetKey: carData.fleetKey,
+        intervals,
+        session,
+        now,
+      });
+
+      if (overlap >= totalUnits) {
         throw new Error("CAR_UNAVAILABLE");
       }
 
@@ -106,42 +242,16 @@ export const createBooking = async (req, res) => {
         throw new Error("INVALID_CAR_PRICING");
       }
 
-      console.log("BOOKING MODEL CHECK");
-      console.log(JSON.stringify(Booking.schema.obj.carSnapshot, null, 2));
-
-      console.log("====== COMPILED SCHEMA ======");
-      console.log(
-        "carSnapshot instance:",
-        Booking.schema.path("carSnapshot")?.instance
-      );
-
-      console.log(
-        "carSnapshot.name instance:",
-        Booking.schema.path("carSnapshot.name")?.instance
-      );
-
-      console.log(
-        Booking.schema.paths
-      );
-
-      console.log("============== CREATE BOOKING ==============");
-      console.log("tripType:", tripType);
-
-      console.log("returnTrip received:");
-      console.log(JSON.stringify(returnTrip, null, 2));
-
-      console.log("===== REQUEST BODY =====");
-      console.log({
-        pickupIsAirport: req.body.pickupIsAirport,
-        dropoffIsAirport: req.body.dropoffIsAirport,
-        flightNumber: req.body.flightNumber,
-        returnTrip: req.body.returnTrip,
-      });
       const [booking] = await Booking.create(
-
         [
           {
-            user: req.user._id,
+            user: req.user?._id || null,
+            guestDetails: guestContact,
+            guestTokenHash: persistedGuestAccessHash,
+            guestAccessExpiresAt: persistedGuestAccessHash
+              ? getGuestAccessExpiry(guestAccessEnd)
+              : null,
+            guestAccessRevokedAt: null,
             car,
             fleetKey: carData.fleetKey,
             driver: null,
@@ -149,9 +259,11 @@ export const createBooking = async (req, res) => {
             carSnapshot: {
               name: carData.name,
               category: carData.type,
+              type: carData.type,
+              image: carData.image,
               pricePerMile: rate,
               rateMultiplier: multiplier,
-              totalUnits: carData.totalUnits,
+              totalUnits,
               fleetKey: carData.fleetKey,
             },
 
@@ -171,12 +283,9 @@ export const createBooking = async (req, res) => {
                 : null,
 
             distance: bookingPricing.outboundDistance,
-
             returnDistance: bookingPricing.returnDistance,
-
             totalDistance: bookingPricing.totalDistance,
-
-            totalPrice: bookingPricing.totalPrice,
+            totalPrice: lockedReward ? 0 : bookingPricing.totalPrice,
 
             pricing: {
               outboundFare: bookingPricing.outboundFare,
@@ -187,26 +296,72 @@ export const createBooking = async (req, res) => {
             pricingLocked: true,
 
             isPaid: false,
-            reward: rewardId || null,
+            reward: lockedReward?._id || null,
+            freeReason: lockedReward ? "reward" : null,
+
+            holdExpiresAt: new Date(now.getTime() + INITIAL_BOOKING_HOLD_MS),
+            checkoutStartedAt: null,
+            checkoutExpiresAt: null,
+            expiredAt: null,
+            paymentReceivedAt: null,
+            latePayment: false,
+            requiresPaymentReview: false,
 
             status: "pending",
             paymentStatus: "awaiting_payment",
           },
         ],
         { session }
-
       );
-      console.log("=== CREATE BOOKING REACHED ===");
-      console.log("carSnapshot schema:", Booking.schema.obj.carSnapshot);
+
+      if (lockedReward) {
+        const attached = await attachRewardToBooking({
+          rewardId: lockedReward._id,
+          bookingId: booking._id,
+          session,
+        });
+        if (!attached?.matchedCount) {
+          throw Object.assign(new Error("Reward could not be attached to this booking"), {
+            statusCode: 409,
+          });
+        }
+      }
+
       createdBooking = booking;
     });
 
     return res.status(201).json({
       message: "Booking created successfully",
-      booking: createdBooking,
+      booking: serializeCustomerBooking(createdBooking),
+      ...(guestAccessToken ? { guestAccessToken } : {}),
     });
 
   } catch (err) {
+    if (!req.user && requestedGuestAccessHash && err.code === 11000) {
+      try {
+        const existingBooking = await Booking.findOne({
+          user: null,
+          guestTokenHash: requestedGuestAccessHash,
+        }).select("+guestTokenHash");
+
+        if (
+          existingBooking?.guestTokenHash === requestedGuestAccessHash &&
+          existingBooking.status === "pending" &&
+          existingBooking.paymentStatus === "awaiting_payment"
+        ) {
+          return res.status(409).json({
+            resumePayment: true,
+            booking: serializeCustomerBooking(existingBooking),
+            message: "This guest booking is already awaiting payment.",
+          });
+        }
+      } catch (lookupError) {
+        console.error("Guest booking recovery lookup failed:", {
+          message: lookupError.message,
+        });
+      }
+    }
+
     console.error(err);
 
     return res.status(
@@ -280,10 +435,23 @@ export const estimateBooking = async (req, res) => {
 
 export const getUserBookings = async (req, res) => {
   try {
+    if (!req.user) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
     const bookings = await Booking.find({ user: req.user._id }).populate("car");
-    res.json(bookings);
+    res.json(bookings.map(serializeCustomerBooking));
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+};
+
+export const getBooking = async (req, res) => {
+  try {
+    const booking = req.accessibleBooking || await Booking.findById(req.params.id);
+    assertBookingAccess(req, booking);
+    return res.json({ booking: serializeCustomerBooking(booking) });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message });
   }
 };
 
@@ -295,7 +463,7 @@ export const getAllBookings = async (req, res) => {
       .populate("driver", "name email")
       .sort({ createdAt: -1 })
       .limit(100);
-    res.json(bookings);
+    res.json(bookings.map(serializeStaffBooking));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -328,7 +496,7 @@ export const assignDriver = async (req, res) => {
         .populate("car")
         .populate("driver", "name email");
 
-      return res.json(updated);
+      return res.json(serializeStaffBooking(updated));
     }
 
 
@@ -351,6 +519,7 @@ export const assignDriver = async (req, res) => {
       .populate("user", "name email phone")
       .populate("car", "name")
       .populate("driver", "name email");
+    const contact = getBookingContact(updated);
     try {
       await sendEmail({
         to: driver.email,
@@ -383,7 +552,7 @@ export const assignDriver = async (req, res) => {
 
       <tr>
         <td><strong>Vehicle:</strong></td>
-        <td>${updated.car?.name || "N/A"}</td>
+        <td>${escapeHtml(updated.car?.name || "N/A")}</td>
       </tr>
     </table>
 
@@ -394,12 +563,12 @@ export const assignDriver = async (req, res) => {
     <table cellpadding="6" cellspacing="0">
       <tr>
         <td><strong>Name:</strong></td>
-        <td>${updated.user?.name || "Guest"}</td>
+        <td>${escapeHtml(contact.name || "Guest")}</td>
       </tr>
 
       <tr>
         <td><strong>Phone:</strong></td>
-        <td>${updated.user?.phone || "N/A"}</td>
+        <td>${escapeHtml(contact.phone || "N/A")}</td>
       </tr>
 
       <tr>
@@ -421,7 +590,7 @@ export const assignDriver = async (req, res) => {
 
       <tr>
         <td><strong>Pickup Address:</strong></td>
-        <td>${updated.pickupLocation}</td>
+        <td>${escapeHtml(updated.pickupLocation)}</td>
       </tr>
 
       <tr>
@@ -433,7 +602,7 @@ export const assignDriver = async (req, res) => {
             ? `
 <tr>
   <td><strong>Arrival Flight:</strong></td>
-  <td>${updated.flightNumber}</td>
+  <td>${escapeHtml(updated.flightNumber)}</td>
 </tr>
 `
             : ""
@@ -449,13 +618,13 @@ export const assignDriver = async (req, res) => {
 
       <tr>
         <td><strong>Dropoff:</strong></td>
-        <td>${updated.dropoffLocation}</td>
+        <td>${escapeHtml(updated.dropoffLocation)}</td>
       </tr>
       ${updated.dropoffIsAirport && updated.flightNumber
             ? `
 <tr>
   <td><strong>Departure Flight:</strong></td>
-  <td>${updated.flightNumber}</td>
+  <td>${escapeHtml(updated.flightNumber)}</td>
 </tr>
 `
             : ""
@@ -476,12 +645,12 @@ export const assignDriver = async (req, res) => {
 
 <tr>
 <td><strong>Pickup:</strong></td>
-<td>${updated.returnTrip.pickupLocation}</td>
+<td>${escapeHtml(updated.returnTrip.pickupLocation)}</td>
 </tr>
 
 <tr>
 <td><strong>Dropoff:</strong></td>
-<td>${updated.returnTrip.dropoffLocation}</td>
+<td>${escapeHtml(updated.returnTrip.dropoffLocation)}</td>
 </tr>
 
 <tr>
@@ -494,7 +663,7 @@ ${updated.returnTrip?.pickupIsAirport &&
               ? `
 <tr>
   <td><strong>Arrival Flight:</strong></td>
-  <td>${updated.returnTrip.flightNumber}</td>
+  <td>${escapeHtml(updated.returnTrip.flightNumber)}</td>
 </tr>
 `
               : ""
@@ -505,7 +674,7 @@ ${updated.returnTrip?.dropoffIsAirport &&
               ? `
 <tr>
   <td><strong>Departure Flight:</strong></td>
-  <td>${updated.returnTrip.flightNumber}</td>
+  <td>${escapeHtml(updated.returnTrip.flightNumber)}</td>
 </tr>
 `
               : ""
@@ -534,7 +703,7 @@ ${updated.returnTrip?.dropoffIsAirport &&
       console.error("Driver assignment email failed:", emailErr);
     }
 
-    res.json(updated);
+    res.json(serializeStaffBooking(updated));
   } catch (err) {
     console.error("Assign driver error:", err);
     res.status(500).json({ error: err.message });
@@ -550,10 +719,77 @@ export const getDriverBookings = async (req, res) => {
       .populate("car", "name type image")
       .populate("driver", "name email");
 
-    res.json(bookings);
+    res.json(bookings.map(serializeStaffBooking));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+};
+
+const cancellationConflict = (message) =>
+  Object.assign(new Error(message), { statusCode: 409 });
+
+const cancelPendingBooking = async (booking) => {
+  if (!booking) {
+    throw Object.assign(new Error("Booking not found"), { statusCode: 404 });
+  }
+  if (booking.paymentStatus === "paid" || booking.isPaid) {
+    throw cancellationConflict("Paid bookings cannot be cancelled without a verified refund");
+  }
+  if (booking.status !== "pending") {
+    throw cancellationConflict("Only pending bookings can be cancelled");
+  }
+  if (booking.paypalCaptureAttemptId || booking.paypalCaptureCompletedAt) {
+    throw cancellationConflict("Payment is being processed and cannot be cancelled");
+  }
+
+  try {
+    await ensureStripeSessionClosedForCancellation(booking);
+  } catch (paymentError) {
+    if (paymentError.statusCode) throw paymentError;
+    throw cancellationConflict(paymentError.message);
+  }
+
+  const cancelledBooking = await Booking.findOneAndUpdate(
+    {
+      _id: booking._id,
+      paymentStatus: { $ne: "paid" },
+      isPaid: { $ne: true },
+      status: "pending",
+      paypalCaptureAttemptId: null,
+      paypalCaptureCompletedAt: null,
+      ...(booking.stripeSessionId
+        ? { stripeSessionId: booking.stripeSessionId }
+        : {}),
+    },
+    {
+      $set: {
+        status: "cancelled",
+        paymentStatus: "cancelled",
+        ...(booking.user
+          ? {}
+          : { guestAccessRevokedAt: new Date() }),
+      },
+    },
+    { new: true }
+  );
+
+  if (!cancelledBooking) {
+    const currentBooking = await Booking.findById(booking._id);
+    if (currentBooking?.paymentStatus === "paid" || currentBooking?.isPaid) {
+      throw cancellationConflict("Paid bookings cannot be cancelled without a verified refund");
+    }
+    if (
+      currentBooking?.paypalCaptureAttemptId ||
+      currentBooking?.paypalCaptureCompletedAt
+    ) {
+      throw cancellationConflict("Payment is being processed and cannot be cancelled");
+    }
+    throw cancellationConflict("Booking changed while cancellation was being processed");
+  }
+
+  await releaseRewardForBooking(cancelledBooking);
+
+  return cancelledBooking;
 };
 
 export const updateBookingStatus = async (req, res) => {
@@ -573,9 +809,19 @@ export const updateBookingStatus = async (req, res) => {
   try {
     let booking;
 
+    if (isAdmin && req.body.status === "cancelled") {
+      booking = await Booking.findById(req.params.id);
+      if (!booking) {
+        return res.status(404).json({ error: "Booking not found" });
+      }
+
+      const cancelledBooking = await cancelPendingBooking(booking);
+      return res.json(serializeStaffBooking(cancelledBooking));
+    }
+
     await session.withTransaction(async () => {
       booking = await Booking.findById(req.params.id)
-        .populate("user", "email name")
+        .populate("user", "email name phone")
         .populate("reward")
         .populate("driver")
         .session(session);
@@ -611,17 +857,11 @@ export const updateBookingStatus = async (req, res) => {
       const isPaid =
         booking.paymentStatus === "paid" || booking.isPaid === true;
 
-      const rewardValid =
-        booking.reward &&
-        booking.reward.status === "ACTIVE" &&
-        (!booking.reward.expiresAt ||
-          new Date(booking.reward.expiresAt) > new Date());
-
-      const rewardCoversFully =
-        rewardValid &&
-        booking.reward.discountType === "FULL_COVER";
-
-      const isFree = booking.totalPrice === 0 || rewardCoversFully;
+      const financialState = resolveBookingFinancialState({
+        reward: booking.reward,
+        totalPrice: booking.totalPrice,
+      });
+      const isFree = booking.totalPrice === 0 || financialState.isFree;
 
       const paymentRequired =
         typeof booking.totalPrice === "number" &&
@@ -660,11 +900,12 @@ export const updateBookingStatus = async (req, res) => {
     // 📧 EMAILS (SAFE OUTSIDE TX)
     // =============================
     const freshBooking = await Booking.findById(booking._id)
-      .populate("user", "name email")
+      .populate("user", "name email phone")
       .populate("car")
-      .populate("driver", "name email");
+      .populate("driver", "name email phone");
 
-    const userEmail = freshBooking?.user?.email;
+    const contact = getBookingContact(freshBooking);
+    const userEmail = contact.email;
 
     try {
       if (
@@ -714,7 +955,7 @@ export const updateBookingStatus = async (req, res) => {
       console.error("Email error:", emailErr);
     }
 
-    return res.json(freshBooking);
+    return res.json(serializeStaffBooking(freshBooking));
   } catch (err) {
     console.error("Update booking status error:", err);
 
@@ -725,7 +966,7 @@ export const updateBookingStatus = async (req, res) => {
       MUST_BE_ENROUTE_FIRST: 400,
     };
 
-    return res.status(map[err.message] || 500).json({
+    return res.status(err.statusCode || map[err.message] || 500).json({
       error: err.message,
     });
   } finally {
@@ -735,18 +976,16 @@ export const updateBookingStatus = async (req, res) => {
 
 export const cancelBooking = async (req, res) => {
   try {
-    const booking = await Booking.findById(req.params.id);
-    if (!booking) return res.status(404).json({ error: "Booking not found" });
+    const booking = req.accessibleBooking || await Booking.findById(req.params.id);
+    assertBookingAccess(req, booking);
 
-    if (booking.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ error: "Not authorized to cancel this booking" });
-    }
-
-    booking.status = "cancelled";
-    await booking.save();
-    res.json({ message: "Booking cancelled", booking });
+    const cancelledBooking = await cancelPendingBooking(booking);
+    return res.json({
+      message: "Booking cancelled",
+      booking: serializeCustomerBooking(cancelledBooking),
+    });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    return res.status(err.statusCode || 500).json({ error: err.message });
   }
 };
 
@@ -758,53 +997,151 @@ export const confirmPayment = async (req, res) => {
 
 
 export const finalizeBookingQuote = async (req, res) => {
+  let session;
+
   try {
     const { bookingId } = req.body;
 
-    const booking = await Booking.findById(bookingId);
+    const booking = await Booking.findById(bookingId).populate("reward");
 
     if (!booking)
       return res.status(404).json({ error: "Booking not found" });
 
-    if (booking.user?.toString() !== req.user?._id?.toString()) {
-      return res.status(403).json({ error: "Not authorized to finalize this booking" });
+    assertBookingAccess(req, booking);
+
+    if (booking.paymentStatus === "paid" || booking.isPaid) {
+      return res.status(409).json({ error: "Cannot modify paid booking" });
+    }
+    if (["cancelled", "expired", "completed"].includes(booking.status)) {
+      return res.status(409).json({ error: "Booking is not eligible for payment" });
+    }
+    if (isBookingPaymentExpired(booking)) {
+      return res.status(409).json({ error: "Booking payment window has expired" });
     }
 
-    if (
-      !Number.isFinite(booking.totalPrice) ||
-      booking.totalPrice <= 0
-    ) {
+    if (booking.totalPrice === 0 && booking.freeReason === "reward") {
+      if (!isLockedFreeRideReward(booking.reward, booking)) {
+        return res.status(409).json({ error: "Reward is not valid for this booking" });
+      }
+
+      session = await mongoose.startSession();
+      let finalizedBooking;
+      await runWithTransactionRetry(session, async () => {
+        const currentBooking = await Booking.findById(bookingId)
+          .populate("reward")
+          .session(session);
+
+        if (
+          !currentBooking ||
+          isBookingPaymentExpired(currentBooking) ||
+          !isLockedFreeRideReward(currentBooking.reward, currentBooking)
+        ) {
+          throw Object.assign(new Error("Reward is not valid for this booking"), {
+            statusCode: 409,
+          });
+        }
+
+        finalizedBooking = await Booking.findOneAndUpdate(
+          {
+            _id: bookingId,
+            paymentStatus: { $ne: "paid" },
+            isPaid: { $ne: true },
+            status: "pending",
+            ...paymentDeadlineFilter(new Date()),
+          },
+          {
+            $set: {
+              pricingLocked: true,
+              paymentStatus: "paid",
+              isPaid: true,
+              paymentReceivedAt: new Date(),
+              freeReason: "reward",
+            },
+          },
+          { new: true, session }
+        );
+
+        if (!finalizedBooking) {
+          throw Object.assign(new Error("Booking payment changed while finalizing the quote"), {
+            statusCode: 409,
+          });
+        }
+
+        const consumedReward = await consumeRewardForBooking(finalizedBooking, session);
+        if (!consumedReward) {
+          throw Object.assign(new Error("Reward could not be consumed for this booking"), {
+            statusCode: 409,
+          });
+        }
+      });
+
+      return res.json({
+        message: "Free ride reward applied",
+        freeBooking: true,
+        quote: {
+          pricing: {
+            outboundFare: finalizedBooking.pricing.outboundFare,
+            returnFare: finalizedBooking.pricing.returnFare,
+            totalFare: 0,
+            outboundDistance: finalizedBooking.pricing.outboundDistance,
+            returnDistance: finalizedBooking.pricing.returnDistance,
+          },
+          totalDistance: finalizedBooking.totalDistance,
+        },
+        booking: serializeCustomerBooking(finalizedBooking),
+      });
+    }
+
+    if (!Number.isFinite(booking.totalPrice) || booking.totalPrice <= 0) {
       return res.status(400).json({
         error: "Booking has no valid price. Please create a new booking.",
       });
     }
 
-    if (booking.paymentStatus === "paid")
-      return res.status(400).json({ error: "Cannot modify paid booking" });
+    const now = new Date();
+    const finalizedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        paymentStatus: { $ne: "paid" },
+        isPaid: { $ne: true },
+        status: { $nin: ["cancelled", "expired", "completed"] },
+        ...paymentDeadlineFilter(now),
+      },
+      {
+        $set: {
+          pricingLocked: true,
+          paymentStatus: "awaiting_payment",
+        },
+      },
+      { new: true }
+    );
 
-    booking.pricingLocked = true;
-    booking.paymentStatus = "awaiting_payment";
-
-    await booking.save();
+    if (!finalizedBooking) {
+      return res.status(409).json({
+        error: "Booking payment changed while finalizing the quote",
+      });
+    }
 
     return res.json({
       message: "Quote finalized",
       quote: {
         pricing: {
-          outboundFare: booking.pricing.outboundFare,
-          returnFare: booking.pricing.returnFare,
-          totalFare: booking.totalPrice,
-          outboundDistance: booking.pricing.outboundDistance,
-          returnDistance: booking.pricing.returnDistance,
+          outboundFare: finalizedBooking.pricing.outboundFare,
+          returnFare: finalizedBooking.pricing.returnFare,
+          totalFare: finalizedBooking.totalPrice,
+          outboundDistance: finalizedBooking.pricing.outboundDistance,
+          returnDistance: finalizedBooking.pricing.returnDistance,
         },
-        totalDistance: booking.totalDistance,
+        totalDistance: finalizedBooking.totalDistance,
       },
-      booking,
+      booking: serializeCustomerBooking(finalizedBooking),
     });
 
   } catch (err) {
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       error: err.message,
     });
+  } finally {
+    session?.endSession();
   }
 };

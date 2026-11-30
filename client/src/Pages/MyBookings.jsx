@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { API_ORIGIN } from "../config/api";
 import dayjs from "dayjs";
-import { motion } from "framer-motion";
+import { motion as Motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 
@@ -15,7 +15,7 @@ function MyBookings() {
 
   const { token } = useSelector((state) => state.auth);
 
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/api/bookings/my-bookings`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -29,7 +29,7 @@ function MyBookings() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (!token) {
@@ -40,7 +40,7 @@ function MyBookings() {
     fetchBookings();
     const interval = setInterval(fetchBookings, 30000);
     return () => clearInterval(interval);
-  }, [token, navigate]);
+  }, [fetchBookings, token, navigate]);
 
   const cancelBooking = async (id) => {
     if (!window.confirm("Are you sure you want to cancel this booking?")) return;
@@ -48,7 +48,7 @@ function MyBookings() {
     setCancelingId(id);
     try {
       const res = await fetch(`${API_BASE}/api/bookings/${id}/cancel`, {
-        method: "PUT",
+        method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -134,23 +134,24 @@ function MyBookings() {
   const stateLine = (b) => {
     const pay = b.paymentStatus || "pending";
 
-    if (b.isPaid === false) {
-      if (b.status === "pending") return "Free ✅ awaiting confirmation";
-      return "Free booking";
-    }
+    if (b.status !== "pending") return null;
 
-    if (pay === "paid" && b.status === "pending")
-      return "Paid ✅ awaiting confirmation";
-    if (pay === "awaiting_payment" && b.status === "pending")
-      return "Awaiting payment";
+    if (b.freeReason === "reward") return "Free (Reward) — awaiting confirmation";
+    if (b.freeReason === "admin") return "Free (Admin) — awaiting confirmation";
+    if (b.freeReason) return "Free booking — awaiting confirmation";
 
-    return null;
+    if (pay === "paid") return "Paid — awaiting confirmation";
+    if (pay === "awaiting_payment") return "Awaiting payment — booking not confirmed";
+    if (pay === "processing") return "Payment processing — booking not confirmed";
+    if (pay === "failed") return "Payment failed — booking not confirmed";
+    if (pay === "pending") return "Payment pending — booking not confirmed";
+
+    return "Pending — booking not confirmed";
   };
 
   const canCancel = (b) => {
     const pay = b.paymentStatus || "pending";
-    const isFree = b.isPaid === false;
-    return b.status === "pending" && (isFree || pay !== "paid");
+    return b.status === "pending" && pay !== "paid" && b.isPaid !== true;
   };
 
   if (loading) {
@@ -187,7 +188,7 @@ function MyBookings() {
           const line = stateLine(booking);
 
           return (
-            <motion.div
+            <Motion.div
               key={booking._id || index}
               initial={{ opacity: 0, y: 40 }}
               animate={{ opacity: 1, y: 0 }}
@@ -202,12 +203,12 @@ function MyBookings() {
                 />
 
                 <div className="absolute top-3 right-3 flex flex-col gap-2 items-end">
-                  <span className={`px-2 sm:px-3 py-1 text-xs sm:text-sm rounded-full ${statusPill(booking.status)}`}>
-                    {booking.status}
+                  <span className={`px-2 sm:px-3 py-1 text-xs sm:text-sm rounded-full capitalize ${statusPill(booking.status)}`}>
+                    {(booking.status || "pending").replace(/_/g, " ")}
                   </span>
 
-                  <span className={`px-2 sm:px-3 py-1 text-[10px] sm:text-xs rounded-full ${paymentPill(pay)}`}>
-                    {pay.toUpperCase()}
+                  <span className={`px-2 sm:px-3 py-1 text-[10px] sm:text-xs rounded-full capitalize ${paymentPill(pay)}`}>
+                    {pay.replace(/_/g, " ")}
                   </span>
                 </div>
               </div>
@@ -287,7 +288,8 @@ function MyBookings() {
 
                 {/* BUTTONS */}
                 {booking.status === "pending" &&
-                  booking.paymentStatus === "awaiting_payment" && (
+                  booking.paymentStatus === "awaiting_payment" &&
+                  booking.isPaid !== true && (
                     <button
                       onClick={() => completePayment(booking._id)}
                       className="w-full py-2 rounded-xl bg-[#D4AF37] text-black font-bold"
@@ -306,7 +308,7 @@ function MyBookings() {
                   </button>
                 )}
               </div>
-            </motion.div>
+            </Motion.div>
           );
         })}
       </div>

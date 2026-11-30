@@ -1,4 +1,5 @@
 import Reward from "../models/Reward.js";
+import { evaluateMilestonesForUser } from "../services/milestone.service.js";
 
 
 //  * GET /api/rewards/my
@@ -7,6 +8,8 @@ import Reward from "../models/Reward.js";
 export const getMyRewards = async (req, res) => {
   try {
     const user = req.user;
+
+    await evaluateMilestonesForUser(user);
 
     // 🎂 Birthday check (UTC-safe)
     if (user.birthday) {

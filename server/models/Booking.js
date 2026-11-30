@@ -9,8 +9,48 @@ const bookingSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
       index: true,
+    },
+
+    guestDetails: {
+      fullName: {
+        type: String,
+        trim: true,
+        default: null,
+        maxlength: 120,
+      },
+      email: {
+        type: String,
+        trim: true,
+        lowercase: true,
+        default: null,
+        maxlength: 254,
+      },
+      phone: {
+        type: String,
+        trim: true,
+        default: null,
+        maxlength: 32,
+      },
+    },
+
+    guestTokenHash: {
+      type: String,
+      default: null,
+      select: false,
+    },
+
+    guestAccessExpiresAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
+    guestAccessRevokedAt: {
+      type: Date,
+      default: null,
+      select: false,
     },
 
     // =========================
@@ -49,6 +89,7 @@ const bookingSchema = new mongoose.Schema(
     carSnapshot: {
       name: String,
       category: String,
+      type: { type: String },
       image: String,
 
       pricePerMile: {
@@ -248,9 +289,73 @@ const bookingSchema = new mongoose.Schema(
       index: true,
     },
 
+    paymentProvider: {
+      type: String,
+      enum: ["stripe", "paypal", null],
+      default: null,
+    },
+
+    paymentProviderAttemptId: {
+      type: String,
+      default: null,
+    },
+
+    paymentProviderClaimedAt: {
+      type: Date,
+      default: null,
+    },
+
     isPaid: {
       type: Boolean,
       default: false,
+    },
+
+    holdExpiresAt: {
+      type: Date,
+      default: null,
+    },
+
+    checkoutStartedAt: {
+      type: Date,
+      default: null,
+    },
+
+    checkoutExpiresAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+
+    expiredAt: {
+      type: Date,
+      default: null,
+    },
+
+    paymentReceivedAt: {
+      type: Date,
+      default: null,
+    },
+
+    lastPaymentReconciledAt: {
+      type: Date,
+      default: null,
+      select: false,
+    },
+
+    latePayment: {
+      type: Boolean,
+      default: false,
+    },
+
+    requiresPaymentReview: {
+      type: Boolean,
+      default: false,
+    },
+
+    paymentProviderTransactionId: {
+      type: String,
+      default: null,
+      select: false,
     },
 
     stripeSessionId: {
@@ -263,6 +368,11 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       default: null,
       index: true,
+    },
+
+    paypalOrderRequestId: {
+      type: String,
+      default: null,
     },
 
     paypalCaptureAttemptId: {
@@ -278,6 +388,29 @@ const bookingSchema = new mongoose.Schema(
     paypalCaptureRequestId: {
       type: String,
       default: null,
+    },
+
+    paypalCaptureCompletedAt: {
+      type: Date,
+      default: null,
+    },
+
+    paypalCaptureId: {
+      type: String,
+      default: null,
+      select: false,
+    },
+
+    paypalCaptureAmount: {
+      type: Number,
+      default: null,
+      select: false,
+    },
+
+    paypalCaptureCurrency: {
+      type: String,
+      default: null,
+      select: false,
     },
 
     // =========================
@@ -338,6 +471,31 @@ const bookingSchema = new mongoose.Schema(
         type: Boolean,
         default: false,
       },
+
+      completedNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      expiredNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      expiryNotificationClaimedAt: {
+        type: Date,
+        default: null,
+      },
+
+      paymentReceivedNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      paymentReceivedNotifiedAdmin: {
+        type: Boolean,
+        default: false,
+      },
     },
   },
   {
@@ -351,14 +509,68 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({
   status: 1,
+  fleetKey: 1,
   pickupDate: 1,
   dropoffDate: 1,
 });
 
 bookingSchema.index({
   status: 1,
+  fleetKey: 1,
   "returnTrip.pickupDate": 1,
   "returnTrip.dropoffDate": 1,
+});
+
+bookingSchema.index({ status: 1, checkoutExpiresAt: 1 });
+bookingSchema.index({ status: 1, holdExpiresAt: 1 });
+
+bookingSchema.index(
+  { guestTokenHash: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { guestTokenHash: { $type: "string" } },
+  }
+);
+bookingSchema.index({ guestAccessExpiresAt: 1 });
+bookingSchema.index({ guestAccessRevokedAt: 1 });
+
+bookingSchema.pre("validate", function validateGuestIdentity(next) {
+  if (this.user) {
+    const hasGuestDetails = [
+      this.guestDetails?.fullName,
+      this.guestDetails?.email,
+      this.guestDetails?.phone,
+    ].some(Boolean);
+
+    if (
+      hasGuestDetails ||
+      this.guestTokenHash ||
+      this.guestAccessExpiresAt ||
+      this.guestAccessRevokedAt
+    ) {
+      return next(new Error("Registered bookings cannot contain guest access data"));
+    }
+    return next();
+  }
+
+  const { fullName, email, phone } = this.guestDetails || {};
+  if (!fullName || fullName.trim().length < 2) {
+    return next(new Error("Guest full name is required"));
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return next(new Error("Valid guest email is required"));
+  }
+  if (!phone || phone.replace(/\D/g, "").length < 7) {
+    return next(new Error("Valid guest phone is required"));
+  }
+  if (!this.guestTokenHash || !this.guestAccessExpiresAt) {
+    return next(new Error("Guest access credential is required"));
+  }
+  if (this.reward) {
+    return next(new Error("Guest bookings cannot use registered-user rewards"));
+  }
+
+  return next();
 });
 
 const Booking =

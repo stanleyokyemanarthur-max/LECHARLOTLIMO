@@ -6,6 +6,12 @@ import { API_ORIGIN } from "../../config/api";
 
 const API_BASE = API_ORIGIN;
 
+const getBookingContact = (booking) => ({
+  name: booking.user?.name || booking.guestDetails?.fullName || "—",
+  email: booking.user?.email || booking.guestDetails?.email || "—",
+  phone: booking.user?.phone || booking.guestDetails?.phone || "—",
+});
+
 export default function AdminBookings() {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -14,46 +20,46 @@ export default function AdminBookings() {
   // all | paid_pending | unpaid_pending | pending | confirmed | enroute | completed | cancelled
   const [filter, setFilter] = useState("paid_pending");
 
-  const { userInfo } = useSelector((state) => state.auth);
+  const { token } = useSelector((state) => state.auth);
 
   useEffect(() => {
     const fetchBookings = async () => {
       try {
         const res = await axios.get(`${API_BASE}/api/bookings`, {
-          headers: { Authorization: `Bearer ${userInfo?.token}` },
+          headers: { Authorization: `Bearer ${token}` },
         });
         setBookings(res.data || []);
       } catch (error) {
-        console.error("Error fetching bookings:", error);
+        console.error("Error fetching bookings:", error.response?.data?.error || error.message);
       } finally {
         setLoading(false);
       }
     };
 
-    if (userInfo?.token) fetchBookings();
-  }, [userInfo]);
+    if (token) fetchBookings();
+  }, [token]);
 
   useEffect(() => {
     const fetchDrivers = async () => {
       try {
         const res = await axios.get(`${API_BASE}/api/users/drivers`, {
-          headers: { Authorization: `Bearer ${userInfo?.token}` },
+          headers: { Authorization: `Bearer ${token}` },
         });
         setDrivers(res.data || []);
       } catch (e) {
-        console.error("Error fetching drivers:", e);
+        console.error("Error fetching drivers:", e.response?.data?.error || e.message);
       }
     };
 
-    if (userInfo?.token) fetchDrivers();
-  }, [userInfo]);
+    if (token) fetchDrivers();
+  }, [token]);
 
   const handleStatusChange = async (id, newStatus) => {
     try {
       const res = await axios.put(
         `${API_BASE}/api/bookings/${id}/status`,
         { status: newStatus },
-        { headers: { Authorization: `Bearer ${userInfo?.token}` } }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       const updated = res?.data;
@@ -63,7 +69,7 @@ export default function AdminBookings() {
     } catch (error) {
       const msg = error?.response?.data?.error || error?.response?.data?.message || error.message;
       alert(msg);
-      console.error("Error updating status:", error);
+      console.error("Error updating status:", error.response?.data?.error || error.message);
     }
   };
 
@@ -203,6 +209,7 @@ export default function AdminBookings() {
                 const isPaid = paymentStatus === "paid";
                 const isFree = !!b.freeReason;
                 const canProgress = isPaid || isFree;
+                const contact = getBookingContact(b);
 
                 const freeLabel = freeBadge(b);
 
@@ -214,12 +221,12 @@ export default function AdminBookings() {
                     </td>
 
                     <td className="px-4 py-3 text-gray-100">
-                      {b.user?.name || "—"}
-                      <div className="text-xs text-gray-400">{b.user?.email || ""}</div>
+                      {contact.name}
+                      <div className="text-xs text-gray-400">{contact.email}</div>
                     </td>
                     <td className="px-4 py-3 text-gray-100">
-                      {b.user?.phone || "—"}
-                      <div className="text-xs text-gray-400">{b.user?.email || ""}</div>
+                      {contact.phone}
+                      <div className="text-xs text-gray-400">{contact.email}</div>
                     </td>
 
                     <td className="px-4 py-3 text-gray-200">{b.pickupLocation}</td>
@@ -260,7 +267,7 @@ export default function AdminBookings() {
                             const res = await axios.put(
                               `${API_BASE}/api/bookings/${b._id}/assign-driver`,
                               { driverId },
-                              { headers: { Authorization: `Bearer ${userInfo?.token}` } }
+                              { headers: { Authorization: `Bearer ${token}` } }
                             );
 
                             const updated = res.data;
@@ -333,9 +340,10 @@ export default function AdminBookings() {
 
       const paymentStatus = b.paymentStatus || "pending";
       const isPaid = paymentStatus === "paid";
-      const isFree = b.isPaid === false;
+      const isFree = !!b.freeReason;
       const canProgress = isPaid || isFree;
       const freeLabel = freeBadge(b);
+      const contact = getBookingContact(b);
 
       return (
 
@@ -370,12 +378,17 @@ export default function AdminBookings() {
 
             <div>
               <span className="text-gray-400">Customer:</span>{" "}
-              {b.user?.name}
+              {contact.name}
             </div>
 
             <div>
               <span className="text-gray-400">Phone:</span>{" "}
-              {b.user?.phone}
+              {contact.phone}
+            </div>
+
+            <div>
+              <span className="text-gray-400">Email:</span>{" "}
+              {contact.email}
             </div>
 
             <div>
@@ -439,7 +452,7 @@ export default function AdminBookings() {
                     { driverId },
                     {
                       headers: {
-                        Authorization: `Bearer ${userInfo?.token}`,
+                        Authorization: `Bearer ${token}`,
                       },
                     }
                   );

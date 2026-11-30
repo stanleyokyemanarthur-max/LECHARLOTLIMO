@@ -1,4 +1,7 @@
 import Milestone from "../models/Milestone.js";
+import Reward from "../models/Reward.js";
+
+const rewardTypes = Reward.schema.path("type").enumValues;
 
 /**
  * GET /admin/milestones
@@ -28,10 +31,10 @@ export const createMilestone = async (req, res) => {
     if (
       !rewardTemplate ||
       !rewardTemplate.title ||
-      !rewardTemplate.type
+      !rewardTypes.includes(rewardTemplate.type)
     ) {
       return res.status(400).json({
-        message: "Reward title and type are required",
+        message: "A valid reward title and type are required",
       });
     }
 
@@ -41,7 +44,7 @@ export const createMilestone = async (req, res) => {
       threshold,
       rewardTemplate: {
         title: rewardTemplate.title,
-        description: rewardTemplate.description || "",
+        description: rewardTemplate.description?.trim() || rewardTemplate.title,
         type: rewardTemplate.type,
         value: rewardTemplate.value || 0,
       },
@@ -77,11 +80,20 @@ export const updateMilestone = async (req, res) => {
   milestone.threshold = threshold ?? milestone.threshold;
 
   if (rewardTemplate) {
+    if (
+      rewardTemplate.type !== undefined &&
+      !rewardTypes.includes(rewardTemplate.type)
+    ) {
+      return res.status(400).json({ message: "Invalid reward type" });
+    }
+
     milestone.rewardTemplate.title =
       rewardTemplate.title ?? milestone.rewardTemplate.title;
 
     milestone.rewardTemplate.description =
-      rewardTemplate.description ?? milestone.rewardTemplate.description;
+      rewardTemplate.description !== undefined
+        ? rewardTemplate.description?.trim() || milestone.rewardTemplate.title
+        : milestone.rewardTemplate.description;
 
     milestone.rewardTemplate.type =
       rewardTemplate.type ?? milestone.rewardTemplate.type;

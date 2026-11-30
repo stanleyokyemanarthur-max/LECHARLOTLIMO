@@ -145,7 +145,7 @@ function Nav() {
             </li>
           ) : (
             <li className="relative flex items-center gap-3 mb-2 lg:mb-0" ref={dropdownRef}>
-              {userRole !== "admin" && <RewardsIcon />}
+              {userRole === "customer" && <RewardsIcon />}
 
               <button
                 type="button"

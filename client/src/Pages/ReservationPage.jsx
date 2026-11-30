@@ -7,12 +7,8 @@ import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { DateTimePicker } from "@mui/x-date-pickers/DateTimePicker";// Flatpickr dark theme
-import { useDispatch, useSelector } from "react-redux";
+import { useDispatch } from "react-redux";
 import { setTripData } from "../slices/bookingSlice";
-import {
-  isCustomerSession,
-  isRestoringAuthSession,
-} from "../utils/authSession";
 import { GoogleMap, DirectionsRenderer, useJsApiLoader } from "@react-google-maps/api";
 import { Clock3 } from "lucide-react";
 import {
@@ -20,6 +16,7 @@ import {
   loadBookingDraft,
   saveBookingDraft,
 } from "../utils/bookingDraft";
+import { clearGuestBookingAccess, clearPendingGuestBookingToken } from "../utils/guestBookingSession";
 
 const MAP_LIBRARIES = ["places"];
 const MAP_CONTAINER_STYLE = {
@@ -32,16 +29,6 @@ export default function ReservationPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  // Get login state from Redux
-  const { token, userInfo, status: authStatus } = useSelector(
-    (state) => state.auth,
-  );
-  const isLoggedIn = isCustomerSession({ token, userInfo });
-  const isCheckingAuth = isRestoringAuthSession({
-    token,
-    userInfo,
-    status: authStatus,
-  });
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
     libraries: MAP_LIBRARIES,
@@ -454,11 +441,6 @@ export default function ReservationPage() {
     e.preventDefault();
     setError("");
 
-    if (!isLoggedIn) {
-      preserveDraftAndNavigate("/login");
-      return;
-    }
-
     if (
       !tripData.pickupLocation ||
       !tripData.dropoffLocation ||
@@ -540,6 +522,8 @@ export default function ReservationPage() {
     };
 
     try {
+      clearGuestBookingAccess();
+      clearPendingGuestBookingToken();
       saveBookingDraft({ tripData: payload, step: "select-car" });
     } catch (draftError) {
       setError(draftError.message);
@@ -1019,51 +1003,39 @@ export default function ReservationPage() {
 
               {error && <p role="alert" className="rounded border border-red-400/30 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
 
-              {/* Conditional Button */}
               <button
-                type={isLoggedIn ? "submit" : "button"}
-                onClick={
-                  isLoggedIn || isCheckingAuth
-                    ? undefined
-                    : () => preserveDraftAndNavigate("/login")
-                }
-                disabled={isCheckingAuth || (isLoggedIn && loadingRoute)}
+                type="submit"
+                disabled={loadingRoute}
                 className="lc-button w-full disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isCheckingAuth
-                  ? "Checking your account…"
-                  : isLoggedIn
-                  ? loadingRoute
-                    ? "Verifying route..."
-                    : "Continue to Vehicle Selection"
-                  : "Log in to Continue"}
+                {loadingRoute
+                  ? "Verifying route..."
+                  : "Continue to Vehicle Selection"}
               </button>
-              {!isLoggedIn && !isCheckingAuth && (
-                <p className="text-center text-sm text-gray-300">
-                  New to Le Charlot?{" "}
-                  <Link
-                    to="/signup"
-                    className="text-[#D4AF37] underline"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      preserveDraftAndNavigate("/signup");
-                    }}
-                  >
-                    Create an account
-                  </Link>
-                  {" · "}
-                  <Link
-                    to="/login"
-                    className="text-[#D4AF37] underline"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      preserveDraftAndNavigate("/login");
-                    }}
-                  >
-                    Existing customer login
-                  </Link>
-                </p>
-              )}
+              <p className="text-center text-sm text-gray-300">
+                Already have an account?{" "}
+                <Link
+                  to="/signup"
+                  className="text-[#D4AF37] underline"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    preserveDraftAndNavigate("/signup");
+                  }}
+                >
+                  Create an account
+                </Link>
+                {" · "}
+                <Link
+                  to="/login"
+                  className="text-[#D4AF37] underline"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    preserveDraftAndNavigate("/login");
+                  }}
+                >
+                  Existing customer login
+                </Link>
+              </p>
             </form>
           </LocalizationProvider>
         </ThemeProvider>

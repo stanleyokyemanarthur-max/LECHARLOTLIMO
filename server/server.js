@@ -47,7 +47,7 @@ const startServer = async () => {
           "https://lecharlotlimo.vercel.app",
           "http://localhost:5173",
         ],
-        methods: ["GET", "POST", "PUT", "DELETE"],
+        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
         credentials: true,
       })
     );

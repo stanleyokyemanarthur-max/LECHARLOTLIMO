@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
 import { loadBookingDraft, saveBookingDraft } from "../utils/bookingDraft";
@@ -13,22 +13,18 @@ export default function BookingAuthGate({ children }) {
   );
   const location = useLocation();
   const navigate = useNavigate();
-  const redirected = useRef(false);
   const [draftError, setDraftError] = useState("");
 
   useEffect(() => {
-    if (token && userInfo?.role === "customer") return;
-    if (token && userInfo && userInfo.role !== "customer") {
-      navigate("/", { replace: true });
-      return;
-    }
-    if (token && !userInfo && status !== "failed") return;
-    if (redirected.current) return;
+    if (token) return;
 
     const bookingState = location.state || {};
     const draftTrip = bookingState.rideInfo || tripData;
     if (draftTrip) {
       try {
+        const selectedCarId =
+          bookingState.selectedCar?._id || selectedCar?._id || null;
+        const existingDraft = loadBookingDraft();
         saveBookingDraft({
           tripData: draftTrip,
           step:
@@ -37,38 +33,33 @@ export default function BookingAuthGate({ children }) {
               : location.pathname === "/select-car"
                 ? "select-car"
                 : "reserve",
-          selectedCarId:
-            bookingState.selectedCar?._id || selectedCar?._id || null,
+          selectedCarId,
+          bookingId:
+            existingDraft?.selectedCarId === selectedCarId
+              ? existingDraft.bookingId
+              : null,
           estimate: bookingState.estimate || estimate,
         });
+        setDraftError("");
       } catch {
         setDraftError(
-          "Your booking details could not be saved. Keep this page open while you sign in.",
+          "Your booking details could not be saved. Keep this page open and try again.",
         );
-        return;
       }
     } else if (!loadBookingDraft()) {
       setDraftError(
         "Start a reservation before continuing to vehicle selection or payment.",
       );
-      return;
+    } else {
+      setDraftError("");
     }
-
-    redirected.current = true;
-    navigate("/login", {
-      replace: true,
-      state: { bookingAuthRequired: true },
-    });
   }, [
     estimate,
     location.pathname,
     location.state,
-    navigate,
     selectedCar,
-    status,
     token,
     tripData,
-    userInfo,
   ]);
 
   if (token && userInfo?.role === "customer") return children;
@@ -76,7 +67,17 @@ export default function BookingAuthGate({ children }) {
     return <p className="p-6 text-center text-[#D4AF37]">Checking your account…</p>;
   }
   if (token && userInfo && userInfo.role !== "customer") {
-    return <p className="p-6 text-center text-gray-300">Customer account required.</p>;
+    return (
+      <div className="min-h-[50vh] p-8 text-center text-white">
+        <p role="alert">Customer account required. Sign out of the staff account to continue as a guest.</p>
+        <button
+          className="mt-4 text-[#D4AF37] underline"
+          onClick={() => navigate("/")}
+        >
+          Return home
+        </button>
+      </div>
+    );
   }
   if (draftError) {
     return (
@@ -91,5 +92,5 @@ export default function BookingAuthGate({ children }) {
       </div>
     );
   }
-  return <p className="p-6 text-center text-[#D4AF37]">Taking you to sign in…</p>;
+  return children;
 }

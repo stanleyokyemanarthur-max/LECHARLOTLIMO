@@ -6,19 +6,21 @@ import Stripe from "stripe";
 import mongoose from "mongoose";
 import Booking from "../models/Booking.js";
 import Reward from "../models/Reward.js";
+import ProcessedStripeEvent from "../models/ProcessedStripeEvent.js";
 
 process.env.NODE_ENV = "test";
 process.env.RESEND_API_KEY = "re_test_phase1";
 process.env.STRIPE_SECRET_KEY = "sk_test_phase1";
 process.env.STRIPE_WEBHOOK_SECRET = "whsec_phase1_tests";
+process.env.PAYPAL_ENV = "sandbox";
 process.env.PAYPAL_CLIENT_ID = "paypal_test_client";
 process.env.PAYPAL_CLIENT_SECRET = "paypal_test_secret";
 process.env.ADMIN_EMAIL = "";
 process.env.CLIENT_URL = "http://localhost:5173";
 
 const [
-  { confirmPayment, finalizeBookingQuote },
-  { createCheckoutSession },
+  { cancelBooking, confirmPayment, finalizeBookingQuote },
+  { createCheckoutSession, verifyPaymentStatus },
   { default: stripeWebhook },
   { default: paypalClient },
   { capturePayPalOrder },
@@ -31,6 +33,55 @@ const [
 ]);
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const processedEvents = new Map();
+
+ProcessedStripeEvent.findOne = async ({ eventId }) =>
+  processedEvents.get(eventId) || null;
+ProcessedStripeEvent.updateOne = async ({ eventId }, update) => {
+  const existing = processedEvents.get(eventId);
+  if (existing) Object.assign(existing, update.$set);
+  return { acknowledged: true, modifiedCount: existing ? 1 : 0 };
+};
+ProcessedStripeEvent.findOneAndUpdate = async (filter, update, options) => {
+  const existing = processedEvents.get(filter.eventId);
+  const now = new Date();
+  const staleBefore = filter.$or?.find(
+    (clause) => clause.status === "processing" && clause.updatedAt?.$lte
+  )?.updatedAt?.$lte;
+
+  if (existing) {
+    if (existing.status === "completed") return null;
+    const statusMatches = filter.$or?.some(
+      (clause) =>
+        clause.status?.$nin?.includes("processing") &&
+        !["completed", "processing"].includes(existing.status)
+    );
+    const staleProcessingMatches = filter.$or?.some(
+      (clause) =>
+        clause.status === "processing" &&
+        staleBefore &&
+        existing.status === "processing" &&
+        existing.updatedAt <= staleBefore
+    );
+    if (!statusMatches && !staleProcessingMatches) return null;
+    Object.assign(existing, update.$set, {
+      attempts: (existing.attempts || 0) + (update.$inc?.attempts || 0),
+      updatedAt: now,
+    });
+    return existing;
+  }
+
+  if (!options?.upsert) return null;
+  const created = {
+    ...update.$setOnInsert,
+    ...update.$set,
+    attempts: update.$inc?.attempts || 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+  processedEvents.set(filter.eventId, created);
+  return created;
+};
 
 function makeBooking(overrides = {}) {
   return {
@@ -39,10 +90,16 @@ function makeBooking(overrides = {}) {
     paymentStatus: "awaiting_payment",
     status: "pending",
     isPaid: false,
+    paymentProvider: null,
+    holdExpiresAt: new Date(Date.now() + 15 * 60 * 1000),
+    checkoutExpiresAt: null,
+    createdAt: new Date(),
     stripeSessionId: "cs_evt_phase1_success",
     paypalOrderId: "paypal-test-order",
+    paypalCaptureCompletedAt: null,
     reward: null,
     user: "customer-phase1",
+    notificationFlags: {},
     save: async function save() {},
     ...overrides,
   };
@@ -96,18 +153,73 @@ function makeStripeEvent(type, id, overrides = {}) {
         payment_status: "paid",
         currency: "usd",
         amount_total: 12500,
+        livemode: false,
         ...overrides,
       },
     },
   };
 }
 
+function matchesValue(value, condition) {
+  if (condition === null) return value == null;
+  if (condition instanceof Date || typeof condition !== "object") {
+    return value === condition;
+  }
+  if ("$exists" in condition) return (value !== undefined) === condition.$exists;
+  if ("$ne" in condition && value === condition.$ne) return false;
+  if ("$nin" in condition && condition.$nin.includes(value)) return false;
+  if ("$in" in condition && !condition.$in.includes(value)) return false;
+  if ("$lte" in condition && !(value <= condition.$lte)) return false;
+  if ("$lt" in condition && !(value < condition.$lt)) return false;
+  if ("$gt" in condition && !(value > condition.$gt)) return false;
+  return true;
+}
+
+function matchesFilter(booking, filter) {
+  return Object.entries(filter).every(([key, condition]) => {
+    if (key === "$or") return condition.some((clause) => matchesFilter(booking, clause));
+    if (key === "$and") return condition.every((clause) => matchesFilter(booking, clause));
+    return matchesValue(booking[key], condition);
+  });
+}
+
+function applyUpdate(booking, update) {
+  for (const [path, value] of Object.entries(update.$set || {})) {
+    const parts = path.split(".");
+    let target = booking;
+    for (const part of parts.slice(0, -1)) {
+      target[part] ||= {};
+      target = target[part];
+    }
+    target[parts.at(-1)] = value;
+  }
+}
+
 async function withBookingLookup(booking, callback) {
   const previousFindById = Booking.findById;
   const previousFindOneAndUpdate = Booking.findOneAndUpdate;
+  const previousStartSession = mongoose.startSession;
+  const session = {
+    withTransaction: async (operation) => {
+      const snapshot = {
+        ...booking,
+        notificationFlags: { ...booking.notificationFlags },
+      };
+      try {
+        return await operation();
+      } catch (error) {
+        Object.assign(booking, snapshot);
+        throw error;
+      }
+    },
+    endSession() {},
+  };
   Booking.findById = () => {
     const query = {
       populate() {
+        return this;
+      },
+      session() {
         return this;
       },
       then(resolve, reject) {
@@ -120,24 +232,17 @@ async function withBookingLookup(booking, callback) {
     if (booking.paymentUpdateCalls !== undefined) {
       booking.paymentUpdateCalls += 1;
     }
-    const sessionMatches = filter.stripeSessionId === booking.stripeSessionId;
-    const paymentStatusMatches =
-      filter.paymentStatus?.$ne === "paid"
-        ? booking.paymentStatus !== "paid"
-        : filter.paymentStatus?.$nin
-          ? !filter.paymentStatus.$nin.includes(booking.paymentStatus)
-          : true;
-    const bookingStatusMatches = filter.status?.$ne !== "expired" ||
-      booking.status !== "expired";
-    const updated =
-      sessionMatches && paymentStatusMatches && bookingStatusMatches;
+    const updated = matchesFilter(booking, filter);
 
     if (updated) {
-      Object.assign(booking, update.$set);
+      applyUpdate(booking, update);
     }
 
     const query = {
       populate() {
+        return this;
+      },
+      session() {
         return this;
       },
       then(resolve, reject) {
@@ -146,16 +251,19 @@ async function withBookingLookup(booking, callback) {
     };
     return query;
   };
+  mongoose.startSession = async () => session;
 
   try {
     return await callback();
   } finally {
     Booking.findById = previousFindById;
     Booking.findOneAndUpdate = previousFindOneAndUpdate;
+    mongoose.startSession = previousStartSession;
   }
 }
 
-async function withPayPalMocks(booking, execute, callback) {
+async function withPayPalMocks(booking, execute, callback, options = {}) {
+  booking.stripeSessionId = null;
   const previousFindById = Booking.findById;
   const previousFindOneAndUpdate = Booking.findOneAndUpdate;
   const previousUpdateOne = Booking.updateOne;
@@ -163,7 +271,18 @@ async function withPayPalMocks(booking, execute, callback) {
   const previousExecute = paypalClient.execute;
   let executeCalls = 0;
   const session = {
-    withTransaction: async (operation) => operation(),
+    withTransaction: async (operation) => {
+      const snapshot = {
+        ...booking,
+        notificationFlags: { ...booking.notificationFlags },
+      };
+      try {
+        return await operation();
+      } catch (error) {
+        Object.assign(booking, snapshot);
+        throw error;
+      }
+    },
     endSession() {},
   };
   Booking.findById = () => {
@@ -181,41 +300,16 @@ async function withPayPalMocks(booking, execute, callback) {
     return query;
   };
   Booking.findOneAndUpdate = async (filter, update) => {
-    const matchesBooking =
-      filter._id === booking._id &&
-      filter.paypalOrderId === booking.paypalOrderId &&
-      (filter.paymentStatus?.$ne !== "paid" ||
-        booking.paymentStatus !== "paid") &&
-      (filter.paypalCaptureAttemptId !== null ||
-        booking.paypalCaptureAttemptId == null);
-    if (!filter.$or) {
-      if (!matchesBooking) {
-        return null;
-      }
-      Object.assign(booking, update.$set);
-      return booking;
+    if (update.$set?.paymentStatus === "paid" && options.failPaymentFinalization) {
+      options.failPaymentFinalization();
     }
-
-    const staleBefore = filter.$or?.[2]?.paypalCaptureStartedAt?.$lte;
-    const lockIsAvailable =
-      booking.paypalCaptureAttemptId == null ||
-      (staleBefore &&
-        booking.paypalCaptureStartedAt &&
-        booking.paypalCaptureStartedAt <= staleBefore);
-
-    if (!matchesBooking || !lockIsAvailable) {
-      return null;
-    }
-
-    Object.assign(booking, update.$set);
+    if (!matchesFilter(booking, filter)) return null;
+    applyUpdate(booking, update);
     return booking;
   };
   Booking.updateOne = async (filter, update) => {
-    if (
-      filter._id === booking._id &&
-      filter.paypalCaptureAttemptId === booking.paypalCaptureAttemptId
-    ) {
-      Object.assign(booking, update.$set);
+    if (matchesFilter(booking, filter)) {
+      applyUpdate(booking, update);
     }
     return { acknowledged: true };
   };
@@ -248,6 +342,7 @@ function makePayPalCapture(overrides = {}) {
           payments: {
             captures: [
               {
+                id: "paypal-test-capture",
                 status: "COMPLETED",
                 amount: { currency_code: "USD", value: "125.00" },
               },
@@ -318,7 +413,14 @@ test("finalizing a quote is restricted to the booking owner", async () => {
   const previousFindById = Booking.findById;
   let saved = false;
   booking.save = async () => { saved = true; };
-  Booking.findById = async () => booking;
+  Booking.findById = () => ({
+    populate() {
+      return this;
+    },
+    then(resolve, reject) {
+      return Promise.resolve(booking).then(resolve, reject);
+    },
+  });
 
   try {
     const response = makeResponse();
@@ -334,8 +436,9 @@ test("finalizing a quote is restricted to the booking owner", async () => {
 });
 
 test("Stripe Checkout charges the trusted booking total in USD and stores its session ID", async () => {
-  const booking = makeBooking({ stripeSessionId: null });
+  const booking = makeBooking({ stripeSessionId: null, paypalOrderId: null });
   const previousFindById = Booking.findById;
+  const previousFindOneAndUpdate = Booking.findOneAndUpdate;
   const previousStartSession = mongoose.startSession;
   const sessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
   const previousCreate = sessionsPrototype.create;
@@ -349,10 +452,15 @@ test("Stripe Checkout charges the trusted booking total in USD and stores its se
     populate() {
       return this;
     },
-    session() {
-      return Promise.resolve(booking);
+    then(resolve, reject) {
+      return Promise.resolve(booking).then(resolve, reject);
     },
   });
+  Booking.findOneAndUpdate = async (filter, update) => {
+    if (filter.stripeSessionId !== booking.stripeSessionId) return null;
+    Object.assign(booking, update.$set);
+    return booking;
+  };
   mongoose.startSession = async () => mongoSession;
   sessionsPrototype.create = async function create(parameters, options) {
     checkoutParameters = parameters;
@@ -378,6 +486,7 @@ test("Stripe Checkout charges the trusted booking total in USD and stores its se
     assert.equal(booking.stripeSessionId, "cs_created_for_booking");
   } finally {
     Booking.findById = previousFindById;
+    Booking.findOneAndUpdate = previousFindOneAndUpdate;
     mongoose.startSession = previousStartSession;
     sessionsPrototype.create = previousCreate;
   }
@@ -395,8 +504,8 @@ test("Stripe Checkout rejects a booking owned by another customer", async () => 
     populate() {
       return this;
     },
-    session() {
-      return Promise.resolve(booking);
+    then(resolve, reject) {
+      return Promise.resolve(booking).then(resolve, reject);
     },
   });
   mongoose.startSession = async () => mongoSession;
@@ -419,9 +528,58 @@ test("Stripe Checkout rejects a booking owned by another customer", async () => 
   }
 });
 
+test("Stripe verification accepts a registered owner with a populated user document", async (t) => {
+  const booking = makeBooking({
+    user: { _id: "customer-phase1", name: "Registered Customer" },
+  });
+  const session = {
+    id: booking.stripeSessionId,
+    metadata: { bookingId: booking._id },
+    client_reference_id: booking._id,
+    mode: "payment",
+    payment_status: "paid",
+    status: "complete",
+    currency: "usd",
+    amount_total: 12500,
+    livemode: false,
+  };
+  t.mock.method(Booking, "findOne", () => {
+    const query = {
+      populate() {
+        return this;
+      },
+      then(resolve, reject) {
+        return Promise.resolve(booking).then(resolve, reject);
+      },
+    };
+    return query;
+  });
+  const sessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
+  t.mock.method(sessionsPrototype, "retrieve", async (sessionId) => {
+    assert.equal(sessionId, booking.stripeSessionId);
+    return session;
+  });
+
+  const response = makeResponse();
+  await verifyPaymentStatus(
+    {
+      query: { session_id: booking.stripeSessionId },
+      user: { _id: "customer-phase1" },
+    },
+    response,
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body.success, true);
+  assert.equal(response.body.paid, true);
+  assert.equal(response.body.processing, true);
+  assert.equal(response.body.booking._id, booking._id);
+});
+
 test("concurrent Stripe Checkout requests share an idempotent session attempt", async () => {
-  const booking = makeBooking({ stripeSessionId: null });
+  const booking = makeBooking({ stripeSessionId: null, paypalOrderId: null });
   const previousFindById = Booking.findById;
+  const previousFindOneAndUpdate = Booking.findOneAndUpdate;
   const previousStartSession = mongoose.startSession;
   const sessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
   const previousCreate = sessionsPrototype.create;
@@ -438,10 +596,15 @@ test("concurrent Stripe Checkout requests share an idempotent session attempt", 
     populate() {
       return this;
     },
-    session() {
-      return Promise.resolve(booking);
+    then(resolve, reject) {
+      return Promise.resolve(booking).then(resolve, reject);
     },
   });
+  Booking.findOneAndUpdate = async (filter, update) => {
+    if (filter.stripeSessionId !== booking.stripeSessionId) return null;
+    Object.assign(booking, update.$set);
+    return booking;
+  };
   mongoose.startSession = async () => mongoSession;
   sessionsPrototype.create = async function create(parameters, options) {
     checkoutCalls.push({ parameters, options });
@@ -475,7 +638,53 @@ test("concurrent Stripe Checkout requests share an idempotent session attempt", 
     assert.equal(booking.stripeSessionId, "cs_shared_for_booking");
   } finally {
     Booking.findById = previousFindById;
+    Booking.findOneAndUpdate = previousFindOneAndUpdate;
     mongoose.startSession = previousStartSession;
+    sessionsPrototype.create = previousCreate;
+  }
+});
+
+test("Stripe Checkout cannot overwrite a booking paid during session creation", async () => {
+  const booking = makeBooking({ stripeSessionId: null, paypalOrderId: null });
+  const previousFindById = Booking.findById;
+  const previousFindOneAndUpdate = Booking.findOneAndUpdate;
+  const sessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
+  const previousCreate = sessionsPrototype.create;
+
+  Booking.findById = () => ({
+    populate() {
+      return this;
+    },
+    then(resolve, reject) {
+      return Promise.resolve(booking).then(resolve, reject);
+    },
+  });
+  Booking.findOneAndUpdate = async (filter, update) => {
+    if (filter.paymentStatus?.$ne === "paid" && booking.paymentStatus !== "paid") {
+      Object.assign(booking, update.$set);
+      return booking;
+    }
+    return null;
+  };
+  sessionsPrototype.create = async () => {
+    booking.paymentStatus = "paid";
+    booking.isPaid = true;
+    return { id: "cs_created_after_payment", url: "https://checkout.test/late" };
+  };
+
+  try {
+    const response = makeResponse();
+    await createCheckoutSession(
+      authenticatedRequest(booking, { bookingId: booking._id }),
+      response,
+    );
+    assert.equal(response.statusCode, 409);
+    assert.equal(booking.paymentStatus, "paid");
+    assert.equal(booking.isPaid, true);
+    assert.equal(booking.stripeSessionId, null);
+  } finally {
+    Booking.findById = previousFindById;
+    Booking.findOneAndUpdate = previousFindOneAndUpdate;
     sessionsPrototype.create = previousCreate;
   }
 });
@@ -493,7 +702,10 @@ test("a valid signed Stripe completion still records a paid booking", async () =
 });
 
 test("a Stripe session-expired event leaves the booking unpaid", async () => {
-  const booking = makeBooking({ stripeSessionId: "cs_evt_phase1_expired" });
+  const booking = makeBooking({
+    stripeSessionId: "cs_evt_phase1_expired",
+    checkoutExpiresAt: new Date(Date.now() - 60 * 1000),
+  });
   await withBookingLookup(booking, async () => {
     const response = await sendStripeEvent(
       makeStripeEvent("checkout.session.expired", "evt_phase1_expired")
@@ -594,6 +806,7 @@ test("a Stripe webhook retry recovers reward finalization after a failure", asyn
     if (rewardUpdateCalls === 1) {
       throw new Error("simulated reward update failure");
     }
+    return { _id: booking.reward._id, status: "USED" };
   };
 
   try {
@@ -604,10 +817,12 @@ test("a Stripe webhook retry recovers reward finalization after a failure", asyn
       );
       const firstResponse = await sendStripeEvent(event);
       assert.equal(firstResponse.status, 500);
-      assert.equal(booking.paymentStatus, "paid");
+      assert.equal(booking.paymentStatus, "awaiting_payment");
+      assert.equal(booking.isPaid, false);
 
       const retryResponse = await sendStripeEvent(event);
       assert.equal(retryResponse.status, 200);
+      assert.equal(booking.paymentStatus, "paid");
       assert.equal(rewardUpdateCalls, 2);
     });
   } finally {
@@ -617,7 +832,7 @@ test("a Stripe webhook retry recovers reward finalization after a failure", asyn
 
 test("PayPal order creation binds the provider order to the booking", async () => {
   const { createPayPalOrder } = await import("../controllers/paypalController.js");
-  const booking = makeBooking({ paypalOrderId: null });
+  const booking = makeBooking({ paypalOrderId: null, stripeSessionId: null });
   let providerOrderRequest;
   await withPayPalMocks(
     booking,
@@ -650,6 +865,10 @@ test("PayPal order creation binds the provider order to the booking", async () =
       assert.equal(purchaseUnit.reference_id, booking._id);
       assert.equal(purchaseUnit.amount.currency_code, "USD");
       assert.equal(purchaseUnit.amount.value, "125.00");
+      assert.equal(
+        providerOrderRequest.body.application_context.return_url,
+        `${process.env.CLIENT_URL}/booking-success?source=paypal&bookingId=${booking._id}`,
+      );
     }
   );
 });
@@ -680,7 +899,7 @@ test("PayPal order creation rejects another customer's booking", async () => {
 
 test("PayPal order creation does not bind a mismatched provider order", async () => {
   const { createPayPalOrder } = await import("../controllers/paypalController.js");
-  const booking = makeBooking({ paypalOrderId: null });
+  const booking = makeBooking({ paypalOrderId: null, stripeSessionId: null });
   await withPayPalMocks(
     booking,
     async () => ({
@@ -701,7 +920,7 @@ test("PayPal order creation does not bind a mismatched provider order", async ()
         authenticatedRequest(booking, { bookingId: booking._id }),
         response
       );
-      assert.equal(response.statusCode, 500);
+      assert.equal(response.statusCode, 409);
       assert.equal(booking.paypalOrderId, null);
       assert.notEqual(booking.paymentStatus, "paid");
     }
@@ -744,7 +963,7 @@ test("PayPal capture rejects an order ID bound to another booking before capture
       response
     );
 
-    assert.equal(response.statusCode, 500);
+    assert.equal(response.statusCode, 409);
     assert.equal(getCalls(), 0);
     assert.notEqual(booking.paymentStatus, "paid");
   });
@@ -790,7 +1009,7 @@ test("a completed PayPal capture records payment only when amount and currency m
         }),
         response
       );
-      assert.equal(response.statusCode, 200);
+      assert.equal(response.statusCode, 200, response.body.error);
       assert.equal(booking.paymentStatus, "paid");
       assert.equal(booking.isPaid, true);
     }
@@ -904,6 +1123,76 @@ test("a PayPal provider failure releases the capture lease for recovery", async 
   );
 });
 
+test("a captured PayPal payment remains protected when database finalization fails", async () => {
+  const booking = makeBooking();
+  let finalizationAttempts = 0;
+  let providerCompleted = false;
+
+  await withPayPalMocks(
+    booking,
+    async (request) => {
+      if (!request.path.includes("/capture?")) {
+        return providerCompleted
+          ? makePayPalCapture()
+          : makePayPalOrder();
+      }
+      providerCompleted = true;
+      return makePayPalCapture();
+    },
+    async (getExecuteCalls) => {
+      const firstResponse = makeResponse();
+      await capturePayPalOrder(
+        authenticatedRequest(booking, {
+          orderID: booking.paypalOrderId,
+          bookingId: booking._id,
+        }),
+        firstResponse,
+        );
+
+      assert.equal(firstResponse.statusCode, 500);
+      assert.match(firstResponse.body.error, /Failed to capture PayPal payment/);
+      assert.equal(booking.paymentStatus, "awaiting_payment");
+      assert.equal(booking.isPaid, false);
+      assert.equal(booking.paypalCaptureAttemptId, null);
+      assert.ok(booking.paypalCaptureCompletedAt instanceof Date);
+
+      const cancellationResponse = makeResponse();
+      await cancelBooking(
+        { params: { id: booking._id }, user: { _id: booking.user } },
+        cancellationResponse,
+      );
+      assert.equal(cancellationResponse.statusCode, 409);
+      assert.match(cancellationResponse.body.error, /being processed/);
+      assert.equal(booking.status, "pending");
+
+      const retryResponse = makeResponse();
+      await capturePayPalOrder(
+        authenticatedRequest(booking, {
+          orderID: booking.paypalOrderId,
+          bookingId: booking._id,
+        }),
+        retryResponse,
+      );
+
+      assert.equal(retryResponse.statusCode, 200);
+      assert.equal(retryResponse.body.success, true);
+      assert.equal(booking.paymentStatus, "paid");
+      assert.equal(booking.isPaid, true);
+      assert.equal(booking.paypalCaptureAttemptId, null);
+      assert.equal(finalizationAttempts, 2);
+      assert.equal(getExecuteCalls(), 3);
+    },
+    {
+      failPaymentFinalization() {
+        finalizationAttempts += 1;
+        if (finalizationAttempts === 1) {
+          throw new Error("simulated database finalization failure");
+        }
+      },
+    },
+  );
+});
+
 test("PayPal retries reuse the capture idempotency key and reconcile provider success", async () => {
   const booking = makeBooking();
   let providerCompleted = false;
@@ -959,6 +1248,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
         reference_id: "booking-phase1",
         amount: { currency_code: "USD", value: "125.00" },
         payments: { captures: [{
+          id: "paypal-test-capture",
           status: "COMPLETED",
           amount: { currency_code: "USD", value: "124.99" },
         }] },
@@ -969,6 +1259,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
         reference_id: "booking-phase1",
         amount: { currency_code: "USD", value: "125.00" },
         payments: { captures: [{
+          id: "paypal-test-capture",
           status: "COMPLETED",
           amount: { currency_code: "EUR", value: "125.00" },
         }] },
@@ -979,6 +1270,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
         reference_id: "another-booking",
         amount: { currency_code: "USD", value: "125.00" },
         payments: { captures: [{
+          id: "paypal-test-capture",
           status: "COMPLETED",
           amount: { currency_code: "USD", value: "125.00" },
         }] },
@@ -990,6 +1282,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
         reference_id: "booking-phase1",
         amount: { currency_code: "USD", value: "125.00" },
         payments: { captures: [{
+          id: "paypal-test-capture",
           status: "PENDING",
           amount: { currency_code: "USD", value: "125.00" },
         }] },
@@ -1000,6 +1293,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
         reference_id: "booking-phase1",
         amount: { currency_code: "USD", value: "125.00" },
         payments: { captures: [{
+          id: "paypal-test-capture",
           status: "DECLINED",
           amount: { currency_code: "USD", value: "125.00" },
         }] },
@@ -1022,7 +1316,7 @@ test("PayPal rejects incorrect amounts, currencies, references, and pending capt
             }),
             response
           );
-          assert.equal(response.statusCode, 500);
+          assert.equal(response.statusCode, 409);
           assert.notEqual(booking.paymentStatus, "paid");
           assert.equal(booking.isPaid, false);
         }

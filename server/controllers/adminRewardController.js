@@ -25,10 +25,20 @@ export const adminGetAllRewards = async (req, res) => {
 export const adminUpdateRewardStatus = async (req, res) => {
   try {
     const { status } = req.body;
+    if (!Reward.schema.path("status").enumValues.includes(status)) {
+      return res.status(400).json({ message: "Invalid reward status" });
+    }
+
     const reward = await Reward.findById(req.params.id);
     if (!reward) return res.status(404).json({ message: "Reward not found" });
 
     reward.status = status;
+    if (status === "USED") reward.usedAt = new Date();
+    if (["AVAILABLE", "EXPIRED"].includes(status)) {
+      reward.lockedAt = null;
+      reward.booking = null;
+      reward.isSlotFull = false;
+    }
     await reward.save();
 
     res.json({ message: "Reward updated", reward });

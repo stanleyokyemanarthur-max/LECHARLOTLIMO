@@ -3,11 +3,24 @@ import {
   createPayPalOrder,
   capturePayPalOrder,
 } from "../controllers/paypalController.js";
-import { protect, customerOnly } from "../middleware/authMiddleware.js";
+import {
+  customerOrGuest,
+  registeredCustomerOrGuest,
+} from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/create-order", protect, customerOnly, createPayPalOrder);
-router.post("/capture-order", protect, customerOnly, capturePayPalOrder);
+router.post(
+  "/create-order",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  createPayPalOrder,
+);
+router.post(
+  "/capture-order",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  capturePayPalOrder,
+);
 
 export default router;

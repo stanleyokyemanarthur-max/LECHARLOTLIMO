@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import axios from "axios";
+import { API_BASE_URL } from "../config/api";
 
 // =======================
 // FETCH ALL ADMIN REWARDS
@@ -8,8 +9,8 @@ export const fetchAdminRewards = createAsyncThunk(
   "adminRewards/fetchAll",
   async (_, { getState, rejectWithValue }) => {
     try {
-      const token = getState().auth.userInfo?.token;
-      const res = await axios.get("/api/admin/rewards", {
+      const token = getState().auth.token;
+      const res = await axios.get(`${API_BASE_URL}/admin/rewards`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -28,17 +29,17 @@ export const adminUpdateReward = createAsyncThunk(
   "adminRewards/update",
   async ({ id, action }, { getState, rejectWithValue }) => {
     try {
-      const token = getState().auth.userInfo?.token;
+      const token = getState().auth.token;
 
       const endpointMap = {
-        unlock: `/api/admin/rewards/${id}/unlock`,
-        used: `/api/admin/rewards/${id}/mark-used`,
-        cancel: `/api/admin/rewards/${id}`,
+        unlock: `/admin/rewards/${id}/unlock`,
+        used: `/admin/rewards/${id}/mark-used`,
+        cancel: `/admin/rewards/${id}`,
       };
 
-      const body = action === "cancel" ? { status: "CANCELLED" } : {};
+      const body = action === "cancel" ? { status: "EXPIRED" } : {};
 
-      const res = await axios.patch(endpointMap[action], body, {
+      const res = await axios.patch(`${API_BASE_URL}${endpointMap[action]}`, body, {
         headers: { Authorization: `Bearer ${token}` },
       });
 

@@ -1,7 +1,8 @@
 // // src/hooks/useGoogleMaps.js
 // import { useState, useEffect } from "react";
 
-// export default function useGoogleMaps(apiKey) {
+// export default function useGoogleMaps() {
+//   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
 //   const [loaded, setLoaded] = useState(false);
 
 //   useEffect(() => {
@@ -23,7 +24,7 @@
 //     script.defer = true;
 //     script.onload = () => setLoaded(true);
 //     document.body.appendChild(script);
-//   }, [AIzaSyAsw0GEYm94GAZ1aQZDfSnrn_0pUNnnBEY]);
+//   }, [apiKey]);
 
 //   return loaded;
 // }

@@ -10,12 +10,16 @@ import {
   assignDriver,
   confirmPayment,
   finalizeBookingQuote,
+  getBooking,
 } from "../controllers/bookingController.js";
 import {
   protect,
+  optionalCustomerAuth,
+  customerOrGuest,
+  registeredCustomerOrGuest,
   adminOnly,
-  customerOnly,
 } from "../middleware/authMiddleware.js";
+import { loadAccessibleBooking } from "../middleware/bookingOwnership.js";
 import { bookingValidationRules } from "../validators/bookingValidator.js";
 import { validateRequest } from "../middleware/validateRequest.js";
 
@@ -28,12 +32,17 @@ router.post("/estimate", estimateBooking);
 router.put("/:id/assign-driver", protect, adminOnly, assignDriver);
 router.patch("/bookings/:id/pay", confirmPayment);
 
-router.post("/finalize-quote", protect, customerOnly, finalizeBookingQuote);
-// 📝 Create booking (customer only, with validation)
+router.post(
+  "/finalize-quote",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  loadAccessibleBooking("body"),
+  finalizeBookingQuote,
+);
+// 📝 Create booking (registered customer or validated guest)
 router.post(
   "/",
-  protect,
-  customerOnly,
+  optionalCustomerAuth,
   bookingValidationRules,
   validateRequest,
   createBooking,
@@ -49,9 +58,28 @@ router.get("/", protect, adminOnly, getAllBookings);
 router.put("/:id/status", protect, updateBookingStatus);
 router.get("/driver", protect, getDriverBookings);
 
+router.get(
+  "/:id",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  loadAccessibleBooking("params"),
+  getBooking,
+);
 
-
-// ❌ Cancel booking (user only)
-router.put("/:id/cancel", protect, cancelBooking);
+// ❌ Cancel booking (registered owner or guest capability)
+router.post(
+  "/:id/cancel",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  loadAccessibleBooking("params"),
+  cancelBooking,
+);
+router.put(
+  "/:id/cancel",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  loadAccessibleBooking("params"),
+  cancelBooking,
+);
 
 export default router;

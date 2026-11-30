@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { after, before, test } from "node:test";
 import express from "express";
 import mongoose from "mongoose";
+import Stripe from "stripe";
 
 process.env.NODE_ENV = "test";
 process.env.JWT_SECRET = "dummy-route-test-jwt-secret";
@@ -33,11 +34,18 @@ let server;
 let baseUrl;
 let databaseOperations = 0;
 let paypalOperations = 0;
+let stripeOperations = 0;
 
 const originalStartSession = mongoose.startSession;
 const originalBookingFindOne = Booking.findOne;
+const originalBookingFindById = Booking.findById;
+const originalBookingCreate = Booking.create;
+const originalBookingCountDocuments = Booking.countDocuments;
 const originalUserFindById = User.findById;
 const originalPayPalExecute = paypalClient.execute;
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripeSessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
+const originalStripeCreate = stripeSessionsPrototype.create;
 
 mongoose.startSession = async () => {
   databaseOperations += 1;
@@ -47,6 +55,18 @@ Booking.findOne = () => {
   databaseOperations += 1;
   throw new Error("Booking lookup must not run for a public cancellation return");
 };
+Booking.findById = () => {
+  databaseOperations += 1;
+  throw new Error("Booking lookup must not run before authentication or validation");
+};
+Booking.create = () => {
+  databaseOperations += 1;
+  throw new Error("Booking creation must not run before authentication or validation");
+};
+Booking.countDocuments = () => {
+  databaseOperations += 1;
+  throw new Error("Booking lookup must not run before authentication or validation");
+};
 User.findById = () => {
   databaseOperations += 1;
   throw new Error("Database operation must not run for unauthenticated requests");
@@ -54,6 +74,10 @@ User.findById = () => {
 paypalClient.execute = async () => {
   paypalOperations += 1;
   throw new Error("PayPal operation must not run for unauthenticated requests");
+};
+stripeSessionsPrototype.create = async () => {
+  stripeOperations += 1;
+  throw new Error("Stripe operation must not run for unauthenticated requests");
 };
 
 before(async () => {
@@ -71,8 +95,12 @@ before(async () => {
 after(async () => {
   mongoose.startSession = originalStartSession;
   Booking.findOne = originalBookingFindOne;
+  Booking.findById = originalBookingFindById;
+  Booking.create = originalBookingCreate;
+  Booking.countDocuments = originalBookingCountDocuments;
   User.findById = originalUserFindById;
   paypalClient.execute = originalPayPalExecute;
+  stripeSessionsPrototype.create = originalStripeCreate;
   if (server) {
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
@@ -80,22 +108,71 @@ after(async () => {
   }
 });
 
-const assertUnauthenticatedRequestIsRejected = async (path) => {
+const assertUnauthenticatedRequestIsRejected = async (
+  path,
+  { method = "POST", headers = {} } = {},
+) => {
   const databaseCallsBefore = databaseOperations;
   const paypalCallsBefore = paypalOperations;
+  const stripeCallsBefore = stripeOperations;
   const response = await fetch(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
+    ...(method === "GET" ? {} : { body: "{}" }),
   });
 
   assert.equal(response.status, 401, `${path} should require authentication`);
   assert.equal(databaseOperations, databaseCallsBefore);
   assert.equal(paypalOperations, paypalCallsBefore);
+  assert.equal(stripeOperations, stripeCallsBefore);
 };
 
-test("unauthenticated booking creation is rejected before database access", async () => {
-  await assertUnauthenticatedRequestIsRejected("/api/bookings");
+test("unauthenticated booking creation reaches validation without DB or provider access", async () => {
+  const databaseCallsBefore = databaseOperations;
+  const paypalCallsBefore = paypalOperations;
+  const stripeCallsBefore = stripeOperations;
+  const response = await fetch(`${baseUrl}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.ok(Array.isArray(data.errors));
+  const errorPaths = new Set(data.errors.map(({ path }) => path));
+  for (const path of [
+    "car",
+    "pickupLocation",
+    "dropoffLocation",
+    "pickupDate",
+    "dropoffDate",
+    "guestDetails.fullName",
+    "guestDetails.email",
+    "guestDetails.phone",
+  ]) {
+    assert.equal(errorPaths.has(path), true, `missing validation error for ${path}`);
+  }
+  assert.equal(databaseOperations, databaseCallsBefore);
+  assert.equal(paypalOperations, paypalCallsBefore);
+  assert.equal(stripeOperations, stripeCallsBefore);
+});
+
+test("malformed and invalid Bearer booking creation is rejected before DB access", async () => {
+  const authorizationHeaders = [
+    "Basic dummy",
+    "Bearer",
+    "Bearer token with spaces",
+    "bearer invalid-token",
+    "Bearer not-a-valid-token",
+    "Bearer eyJhbGciOiJIUzI1NiJ9.invalid.signature",
+  ];
+
+  for (const authorization of authorizationHeaders) {
+    await assertUnauthenticatedRequestIsRejected("/api/bookings", {
+      headers: { Authorization: authorization },
+    });
+  }
 });
 
 test("unauthenticated quote finalization is rejected before database access", async () => {
@@ -116,12 +193,20 @@ test("unauthenticated PayPal capture is rejected before provider access", async 
   await assertUnauthenticatedRequestIsRejected("/api/paypal/capture-order");
 });
 
+test("unauthenticated payment verification is rejected before database access", async () => {
+  await assertUnauthenticatedRequestIsRejected(
+    "/api/payments/verify?session_id=cs_dummy_visitor_value",
+    { method: "GET" },
+  );
+});
+
 test("public Stripe cancellation returns do not mutate bookings for missing or arbitrary session IDs", async () => {
   const sessionIds = [null, "not-a-stripe-session", "cs_arbitrary_visitor_value"];
 
   for (const sessionId of sessionIds) {
     const databaseCallsBefore = databaseOperations;
     const paypalCallsBefore = paypalOperations;
+    const stripeCallsBefore = stripeOperations;
     const path = sessionId
       ? `/api/payments/cancel?session_id=${encodeURIComponent(sessionId)}`
       : "/api/payments/cancel";
@@ -132,5 +217,6 @@ test("public Stripe cancellation returns do not mutate bookings for missing or a
     assert.match(data.message, /verified payment events/);
     assert.equal(databaseOperations, databaseCallsBefore);
     assert.equal(paypalOperations, paypalCallsBefore);
+    assert.equal(stripeOperations, stripeCallsBefore);
   }
 });

@@ -1,13 +1,23 @@
 import client from "../config/paypal.js";
 import paypal from "@paypal/checkout-server-sdk";
-
 import Booking from "../models/Booking.js";
-import Reward from "../models/Reward.js";
-import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
+import { assertBookingAccess } from "../middleware/bookingOwnership.js";
+import { serializeCustomerBooking } from "../utils/bookingSerializer.js";
+import {
+  CHECKOUT_PAYMENT_WINDOW_MS,
+  isBookingPaymentExpired,
+  paymentDeadlineFilter,
+} from "../services/bookingDeadlines.js";
+import { recordVerifiedPayment } from "../services/paymentFinalization.js";
+import { sendPaymentNotifications } from "../services/paymentNotifications.js";
 
 const PAYPAL_CURRENCY = "USD";
 const PAYPAL_CAPTURE_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
+const PROVIDER_CLAIM_STALE_MS = 2 * 60 * 1000;
+
+const paymentError = (message, statusCode = 409) =>
+  Object.assign(new Error(message), { statusCode });
 
 const matchesPayPalAmount = (providerAmount, bookingAmount) =>
   Number.isFinite(bookingAmount) &&
@@ -24,7 +34,7 @@ const getOrderPurchaseUnit = (order, booking) => {
     purchaseUnits[0].reference_id !== booking._id.toString() ||
     !matchesPayPalAmount(purchaseUnits[0].amount, booking.totalPrice)
   ) {
-    throw new Error("PayPal order does not match the booking");
+    throw paymentError("PayPal order does not match the booking");
   }
 
   return purchaseUnits[0];
@@ -32,7 +42,7 @@ const getOrderPurchaseUnit = (order, booking) => {
 
 const getCompletedCapture = (order, booking) => {
   if (order?.status !== "COMPLETED") {
-    throw new Error("PayPal payment is not completed");
+    throw paymentError("PayPal payment is not completed");
   }
 
   const purchaseUnit = getOrderPurchaseUnit(order, booking);
@@ -40,78 +50,236 @@ const getCompletedCapture = (order, booking) => {
 
   if (
     captures?.length !== 1 ||
+    !captures[0].id ||
     captures[0].status !== "COMPLETED" ||
     !matchesPayPalAmount(captures[0].amount, booking.totalPrice)
   ) {
-    throw new Error("PayPal capture does not match the booking");
+    throw paymentError("PayPal capture does not match the booking");
   }
 
   return captures[0];
 };
 
-/**
- * =========================
- * CREATE PAYPAL ORDER
- * =========================
- */
+const captureEvidence = (capture, completedAt = new Date()) => ({
+  paypalCaptureCompletedAt: completedAt,
+  paypalCaptureId: capture.id,
+  paypalCaptureAmount: Number(capture.amount.value),
+  paypalCaptureCurrency: capture.amount.currency_code,
+});
+
+const persistCaptureEvidence = (booking, capture, attemptId = null) =>
+  Booking.findOneAndUpdate(
+    {
+      _id: booking._id,
+      paypalOrderId: booking.paypalOrderId,
+      paymentStatus: { $ne: "paid" },
+      isPaid: { $ne: true },
+      ...(attemptId ? { paypalCaptureAttemptId: attemptId } : {}),
+    },
+    { $set: captureEvidence(capture) },
+    { new: true }
+  );
+
+const finalizePayPalPayment = async (booking, capture) => {
+  const completedAt = booking.paypalCaptureCompletedAt || new Date();
+  const result = await recordVerifiedPayment({
+    bookingId: booking._id,
+    provider: "paypal",
+    providerTransactionId: capture.id,
+    amount: Number(capture.amount.value),
+    currency: capture.amount.currency_code,
+    capturedAt: completedAt,
+    providerEvidence: captureEvidence(capture, completedAt),
+  });
+
+  await sendPaymentNotifications(result.notificationBooking || result.booking, {
+    requiresReview: result.booking.requiresPaymentReview,
+  });
+
+  return result;
+};
+
+const alreadyPaidResponse = (booking) => ({
+  success: true,
+  message: "PayPal payment was already recorded",
+  booking: serializeCustomerBooking(booking),
+});
+
 export const createPayPalOrder = async (req, res) => {
-  const session = await mongoose.startSession();
+  let providerAttemptId;
 
   try {
     const { bookingId } = req.body;
-
     if (!bookingId) {
       return res.status(400).json({ error: "BookingId required" });
     }
 
-    let booking;
-    let captureInProgress = false;
+    let booking = req.accessibleBooking || await Booking.findById(bookingId)
+      .populate("car");
 
-    // STEP 1: lock and validate booking (DB only)
-    await session.withTransaction(async () => {
-      booking = await Booking.findById(bookingId)
-        .populate("car")
-        .session(session);
+    if (!booking) throw paymentError("Booking not found", 404);
+    assertBookingAccess(req, booking);
 
-      if (!booking) {
-        throw new Error("Booking not found");
-      }
-      if (booking.user?.toString() !== req.user?._id?.toString()) {
-        throw Object.assign(new Error("Not authorized to pay for this booking"), {
-          statusCode: 403,
-        });
-      }
-
-      if (booking.paymentStatus === "paid") {
-        throw new Error("Booking already paid");
-      }
-
-      if (booking.paypalCaptureAttemptId) {
-        captureInProgress = true;
-        return;
-      }
-
-      // prevent double processing
-      booking.paymentStatus = "awaiting_payment";
-      await booking.save({ session });
-    });
-
-    if (captureInProgress) {
+    if (booking.paymentStatus === "paid" || booking.isPaid) {
+      return res.status(409).json({ error: "Booking already paid" });
+    }
+    if (["cancelled", "expired", "completed"].includes(booking.status)) {
+      return res.status(409).json({ error: "Booking is not eligible for payment" });
+    }
+    if (isBookingPaymentExpired(booking)) {
+      return res.status(409).json({ error: "Booking payment window has expired" });
+    }
+    if (booking.paypalCaptureAttemptId || booking.paypalCaptureCompletedAt) {
+      return res.status(409).json({ error: "PayPal capture is already in progress" });
+    }
+    if (
+      (booking.paymentProvider && booking.paymentProvider !== "paypal") ||
+      booking.stripeSessionId
+    ) {
       return res.status(409).json({
-        error: "PayPal capture is already in progress",
+        error: "This booking has already started another payment method",
       });
     }
 
     const amount = booking.totalPrice;
-
     if (!Number.isFinite(amount) || amount <= 0) {
       return res.status(400).json({ error: "Invalid booking amount" });
     }
 
-    // STEP 2: create PayPal order (external API)
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - PROVIDER_CLAIM_STALE_MS);
+    providerAttemptId = randomUUID();
+    const preparedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        paypalOrderId: booking.paypalOrderId,
+        stripeSessionId: null,
+        paypalCaptureAttemptId: null,
+        paypalCaptureCompletedAt: null,
+        paymentStatus: { $ne: "paid" },
+        isPaid: { $ne: true },
+        status: { $nin: ["cancelled", "expired", "completed"] },
+        paypalOrderRequestId: booking.paypalOrderRequestId || null,
+        paypalCaptureRequestId: booking.paypalCaptureRequestId || null,
+        checkoutExpiresAt: booking.checkoutExpiresAt || null,
+        $and: [paymentDeadlineFilter(now)],
+        $or: [
+          { paymentProvider: "paypal" },
+          {
+            paymentProvider: null,
+            $or: [
+              { paymentProviderAttemptId: null },
+              { paymentProviderAttemptId: { $exists: false } },
+              { paymentProviderClaimedAt: { $lte: staleBefore } },
+            ],
+          },
+        ],
+      },
+      {
+        $set: {
+          paymentProvider: "paypal",
+          paymentProviderAttemptId: providerAttemptId,
+          paymentProviderClaimedAt: now,
+          paypalOrderRequestId: booking.paypalOrderRequestId || randomUUID(),
+          paypalCaptureRequestId: booking.paypalCaptureRequestId || randomUUID(),
+          checkoutStartedAt: booking.checkoutStartedAt || now,
+          checkoutExpiresAt:
+            booking.checkoutExpiresAt ||
+            new Date(now.getTime() + CHECKOUT_PAYMENT_WINDOW_MS),
+          paymentStatus: "awaiting_payment",
+        },
+      },
+      { new: true }
+    );
+
+    if (!preparedBooking) {
+      const currentBooking = await Booking.findById(booking._id);
+      if (!currentBooking) throw paymentError("Booking not found", 404);
+      assertBookingAccess(req, currentBooking);
+      if (currentBooking.paymentStatus === "paid" || currentBooking.isPaid) {
+        return res.status(409).json({ error: "Booking already paid" });
+      }
+      if (["cancelled", "expired", "completed"].includes(currentBooking.status)) {
+        return res.status(409).json({ error: "Booking is not eligible for payment" });
+      }
+      if (currentBooking.paypalCaptureAttemptId || currentBooking.paypalCaptureCompletedAt) {
+        return res.status(409).json({ error: "PayPal capture is already in progress" });
+      }
+      return res.status(409).json({
+        error: "Booking payment changed while starting PayPal checkout",
+      });
+    }
+
+    booking = preparedBooking;
+
+    if (booking.paypalOrderId) {
+      const orderRequest = new paypal.orders.OrdersGetRequest(booking.paypalOrderId);
+      const orderResponse = await client.execute(orderRequest);
+      const purchaseUnit = getOrderPurchaseUnit(orderResponse.result, booking);
+
+      if (["CREATED", "APPROVED"].includes(orderResponse.result.status)) {
+        const resumedBooking = await Booking.findOneAndUpdate(
+          {
+            _id: booking._id,
+            paypalOrderId: booking.paypalOrderId,
+            paymentProvider: "paypal",
+            paypalCaptureAttemptId: null,
+            paypalCaptureCompletedAt: null,
+            paymentStatus: { $ne: "paid" },
+            isPaid: { $ne: true },
+            status: { $nin: ["cancelled", "expired", "completed"] },
+            checkoutExpiresAt: booking.checkoutExpiresAt,
+            $and: [paymentDeadlineFilter(new Date())],
+          },
+          {
+            $set: {
+              paymentStatus: "awaiting_payment",
+            },
+          },
+          { new: true }
+        );
+
+        if (!resumedBooking) {
+          return res.status(409).json({
+            error: "Booking payment changed while resuming the PayPal order",
+          });
+        }
+
+        return res.json({
+          id: booking.paypalOrderId,
+          resumed: true,
+          booking: serializeCustomerBooking(resumedBooking),
+        });
+      }
+      if (orderResponse.result.status === "COMPLETED") {
+        const capture = getCompletedCapture(orderResponse.result, booking);
+        const recordedBooking = await persistCaptureEvidence(booking, capture);
+
+        if (!recordedBooking) {
+          const currentBooking = await Booking.findById(booking._id);
+          if (currentBooking?.paymentStatus === "paid" || currentBooking?.isPaid) {
+            return res.status(409).json({ error: "Booking already paid" });
+          }
+          return res.status(409).json({
+            error: "Booking payment changed while recording the completed PayPal order",
+          });
+        }
+
+        return res.json({
+          id: booking.paypalOrderId,
+          captureRequired: true,
+          booking: serializeCustomerBooking(recordedBooking),
+        });
+      }
+
+      throw paymentError(
+        `PayPal order is not eligible for payment (${purchaseUnit.reference_id})`
+      );
+    }
+
     const request = new paypal.orders.OrdersCreateRequest();
     request.prefer("return=representation");
-
+    request.headers["PayPal-Request-Id"] = booking.paypalOrderRequestId;
     request.requestBody({
       intent: "CAPTURE",
       purchase_units: [
@@ -127,8 +295,8 @@ export const createPayPalOrder = async (req, res) => {
         },
       ],
       application_context: {
-        return_url: `${process.env.CLIENT_URL}/booking-success`,
-        cancel_url: `${process.env.CLIENT_URL}/booking-cancelled`,
+        return_url: `${process.env.CLIENT_URL}/booking-success?source=paypal&bookingId=${encodeURIComponent(booking._id.toString())}`,
+        cancel_url: `${process.env.CLIENT_URL}/booking-cancelled?source=paypal&bookingId=${encodeURIComponent(booking._id.toString())}`,
       },
     });
 
@@ -142,20 +310,28 @@ export const createPayPalOrder = async (req, res) => {
       purchaseUnits[0].reference_id !== booking._id.toString() ||
       !matchesPayPalAmount(purchaseUnits[0].amount, amount)
     ) {
-      throw new Error("PayPal order does not match the booking");
+      throw paymentError("PayPal order does not match the booking");
     }
 
     const updatedBooking = await Booking.findOneAndUpdate(
       {
         _id: booking._id,
         paypalOrderId: booking.paypalOrderId,
+        paymentProvider: "paypal",
+        paymentProviderAttemptId: providerAttemptId,
         paypalCaptureAttemptId: null,
+        paypalCaptureCompletedAt: null,
         paymentStatus: { $ne: "paid" },
+        isPaid: { $ne: true },
+        status: { $nin: ["cancelled", "expired", "completed"] },
+        checkoutExpiresAt: booking.checkoutExpiresAt,
+        $and: [paymentDeadlineFilter(new Date())],
       },
       {
         $set: {
           paypalOrderId: order.result.id,
-          paypalCaptureRequestId: randomUUID(),
+          paypalOrderRequestId: booking.paypalOrderRequestId,
+          paypalCaptureRequestId: booking.paypalCaptureRequestId,
           paymentStatus: "awaiting_payment",
         },
       },
@@ -163,6 +339,22 @@ export const createPayPalOrder = async (req, res) => {
     );
 
     if (!updatedBooking) {
+      const currentBooking = await Booking.findById(booking._id);
+      if (
+        currentBooking?.paypalOrderId === order.result.id &&
+        currentBooking.paymentStatus !== "paid" &&
+        !currentBooking.isPaid &&
+        !["cancelled", "expired", "completed"].includes(currentBooking.status) &&
+        !currentBooking.paypalCaptureAttemptId &&
+        !isBookingPaymentExpired(currentBooking)
+      ) {
+        return res.json({
+          id: order.result.id,
+          resumed: true,
+          booking: serializeCustomerBooking(currentBooking),
+        });
+      }
+
       return res.status(409).json({
         error: "Booking payment changed while creating the PayPal order",
       });
@@ -170,65 +362,74 @@ export const createPayPalOrder = async (req, res) => {
 
     return res.json({
       id: order.result.id,
+      resumed: false,
+      booking: serializeCustomerBooking(updatedBooking),
     });
   } catch (err) {
-    console.error("❌ PayPal create order error:", {
-      message: err.message,
-    });
+    if (providerAttemptId && req.body?.bookingId) {
+      try {
+        await Booking.updateOne(
+          {
+            _id: req.body.bookingId,
+            paymentProvider: "paypal",
+            paymentProviderAttemptId: providerAttemptId,
+            paypalOrderId: null,
+            paymentStatus: { $ne: "paid" },
+            status: { $nin: ["cancelled", "expired", "completed"] },
+          },
+          {
+            $set: {
+              paymentProvider: null,
+              paymentProviderAttemptId: null,
+              paymentProviderClaimedAt: null,
+            },
+          }
+        );
+      } catch (releaseError) {
+        console.error("PayPal provider claim release failed:", {
+          message: releaseError.message,
+        });
+      }
+    }
 
+    console.error("PayPal create order error:", { message: err.message });
     return res.status(err.statusCode || 500).json({
-      error: err.message || "Failed to create PayPal order",
+      error: err.statusCode ? err.message : "Failed to create PayPal order",
     });
-  } finally {
-    session.endSession();
   }
 };
 
-/**
- * =========================
- * CAPTURE PAYPAL ORDER
- * =========================
- */
 export const capturePayPalOrder = async (req, res) => {
-  const session = await mongoose.startSession();
   const attemptId = randomUUID();
+  let captureEvidenceValidated = false;
+  let captureEvidenceRecorded = false;
 
   try {
     const { orderID, bookingId } = req.body;
-
     if (!orderID || !bookingId) {
       return res.status(400).json({ error: "Missing orderID or bookingId" });
     }
 
-    const existingBooking = await Booking.findById(bookingId);
-    if (!existingBooking) {
-      throw new Error("Booking not found");
-    }
-    if (existingBooking.user?.toString() !== req.user?._id?.toString()) {
-      throw Object.assign(new Error("Not authorized to pay for this booking"), {
-        statusCode: 403,
-      });
-    }
+    const existingBooking = req.accessibleBooking || await Booking.findById(bookingId);
+    if (!existingBooking) throw paymentError("Booking not found", 404);
+    assertBookingAccess(req, existingBooking);
     if (existingBooking.paypalOrderId !== orderID) {
-      throw new Error("PayPal order does not belong to this booking");
+      throw paymentError("PayPal order does not belong to this booking");
     }
-    if (existingBooking.paymentStatus === "paid") {
-      return res.json({
-        success: true,
-        message: "PayPal payment was already recorded",
-      });
+    if (existingBooking.paymentStatus === "paid" || existingBooking.isPaid) {
+      return res.json(alreadyPaidResponse(existingBooking));
     }
 
-    const staleBefore = new Date(
-      Date.now() - PAYPAL_CAPTURE_LOCK_TIMEOUT_MS
-    );
-    const captureRequestId =
-      existingBooking.paypalCaptureRequestId || randomUUID();
+    const staleBefore = new Date(Date.now() - PAYPAL_CAPTURE_LOCK_TIMEOUT_MS);
+    const captureRequestId = existingBooking.paypalCaptureRequestId || randomUUID();
     const booking = await Booking.findOneAndUpdate(
       {
         _id: bookingId,
         paypalOrderId: orderID,
+        stripeSessionId: null,
+        paymentProvider: { $in: ["paypal", null] },
         paymentStatus: { $ne: "paid" },
+        isPaid: { $ne: true },
         $or: [
           { paypalCaptureAttemptId: null },
           { paypalCaptureAttemptId: { $exists: false } },
@@ -247,21 +448,14 @@ export const capturePayPalOrder = async (req, res) => {
 
     if (!booking) {
       const currentBooking = await Booking.findById(bookingId);
-      if (!currentBooking) {
-        throw new Error("Booking not found");
-      }
+      if (!currentBooking) throw paymentError("Booking not found", 404);
       if (currentBooking.paypalOrderId !== orderID) {
-        throw new Error("PayPal order does not belong to this booking");
+        throw paymentError("PayPal order does not belong to this booking");
       }
-      if (currentBooking.paymentStatus === "paid") {
-        return res.json({
-          success: true,
-          message: "PayPal payment was already recorded",
-        });
+      if (currentBooking.paymentStatus === "paid" || currentBooking.isPaid) {
+        return res.json(alreadyPaidResponse(currentBooking));
       }
-      return res.status(409).json({
-        error: "PayPal capture is already in progress",
-      });
+      return res.status(409).json({ error: "PayPal capture is already in progress" });
     }
 
     const orderRequest = new paypal.orders.OrdersGetRequest(orderID);
@@ -273,7 +467,7 @@ export const capturePayPalOrder = async (req, res) => {
     } else {
       const purchaseUnit = getOrderPurchaseUnit(orderResponse.result, booking);
       if (!["CREATED", "APPROVED"].includes(orderResponse.result.status)) {
-        throw new Error("PayPal order is not eligible for capture");
+        throw paymentError("PayPal order is not eligible for capture");
       }
 
       const captureRequest = new paypal.orders.OrdersCaptureRequest(orderID);
@@ -286,75 +480,36 @@ export const capturePayPalOrder = async (req, res) => {
         captureResponse.result.purchase_units[0].reference_id !==
         purchaseUnit.reference_id
       ) {
-        throw new Error("PayPal booking reference changed during capture");
+        throw paymentError("PayPal booking reference changed during capture");
       }
     }
 
-    let alreadyPaid = false;
-    await session.withTransaction(async () => {
-      const currentBooking = await Booking.findById(bookingId)
-        .populate("reward", "_id status")
-        .session(session);
+    captureEvidenceValidated = true;
+    const recordedBooking = await persistCaptureEvidence(booking, capture, attemptId);
 
-      if (!currentBooking) {
-        throw new Error("Booking not found");
+    if (!recordedBooking) {
+      const currentBooking = await Booking.findById(bookingId);
+      if (currentBooking?.paymentStatus === "paid" || currentBooking?.isPaid) {
+        return res.json(alreadyPaidResponse(currentBooking));
       }
-
-      if (
-        currentBooking.paypalOrderId !== orderID ||
-        currentBooking.paypalCaptureAttemptId !== attemptId
-      ) {
-        throw new Error("PayPal capture attempt is no longer active");
-      }
-
-      if (currentBooking.paymentStatus === "paid") {
-        alreadyPaid = true;
-        return;
-      }
-
-      if (!matchesPayPalAmount(capture.amount, currentBooking.totalPrice)) {
-        throw new Error("PayPal capture does not match the booking");
-      }
-
-      currentBooking.paymentStatus = "paid";
-      currentBooking.isPaid = true;
-      currentBooking.status = "pending";
-      currentBooking.paypalCaptureAttemptId = null;
-      currentBooking.paypalCaptureStartedAt = null;
-
-      if (currentBooking.reward?._id) {
-        await Reward.findOneAndUpdate(
-          {
-            _id: currentBooking.reward._id,
-            status: { $ne: "USED" },
-          },
-          {
-            status: "USED",
-            usedAt: new Date(),
-            lockedAt: null,
-            booking: currentBooking._id,
-            isSlotFull: false,
-          },
-          { session }
-        );
-      }
-
-      await currentBooking.save({ session });
-    });
-
-    if (alreadyPaid) {
-      return res.json({
-        success: true,
-        message: "PayPal payment was already recorded",
-      });
+      throw paymentError("Captured PayPal payment could not be recorded for reconciliation");
     }
+
+    captureEvidenceRecorded = true;
+    const result = await finalizePayPalPayment(recordedBooking, capture);
 
     return res.json({
       success: true,
-      message: "PayPal payment captured successfully",
+      message: result.alreadyPaid
+        ? "PayPal payment was already recorded"
+        : "PayPal payment captured successfully",
+      booking: serializeCustomerBooking(result.booking),
     });
   } catch (err) {
-    if (req.body?.bookingId && typeof attemptId === "string") {
+    if (
+      req.body?.bookingId &&
+      (!captureEvidenceValidated || captureEvidenceRecorded)
+    ) {
       try {
         await Booking.updateOne(
           { _id: req.body.bookingId, paypalCaptureAttemptId: attemptId },
@@ -366,23 +521,59 @@ export const capturePayPalOrder = async (req, res) => {
           }
         );
       } catch (releaseError) {
-        console.error("❌ PayPal capture lock release failed:", {
+        console.error("PayPal capture lock release failed:", {
           message: releaseError.message,
           bookingId: req.body.bookingId,
         });
       }
     }
 
-    console.error("❌ PayPal capture error:", {
+    console.error("PayPal capture error:", {
       message: err.message,
       bookingId: req.body?.bookingId,
       orderID: req.body?.orderID,
     });
 
     return res.status(err.statusCode || 500).json({
-      error: err.message || "Failed to capture PayPal payment",
+      error: err.statusCode ? err.message : "Failed to capture PayPal payment",
     });
-  } finally {
-    session.endSession();
   }
+};
+
+export const reconcilePayPalBookingForExpiry = async (booking) => {
+  if (!booking.paypalOrderId) return { paid: false, resolved: true };
+
+  const orderRequest = new paypal.orders.OrdersGetRequest(booking.paypalOrderId);
+  const orderResponse = await client.execute(orderRequest);
+  const order = orderResponse.result;
+  getOrderPurchaseUnit(order, booking);
+
+  if (order.status === "COMPLETED") {
+    const capture = getCompletedCapture(order, booking);
+    const recordedBooking = await persistCaptureEvidence(booking, capture);
+
+    if (!recordedBooking) {
+      const currentBooking = await Booking.findById(booking._id);
+      if (currentBooking?.paymentStatus === "paid" || currentBooking?.isPaid) {
+        return { paid: true, resolved: true };
+      }
+      throw paymentError("Captured PayPal payment could not be recorded for reconciliation");
+    }
+
+    await finalizePayPalPayment(recordedBooking, capture);
+    return { paid: true, resolved: true };
+  }
+
+  if (booking.paypalCaptureAttemptId) {
+    const staleBefore = new Date(Date.now() - PAYPAL_CAPTURE_LOCK_TIMEOUT_MS);
+    if (!booking.paypalCaptureStartedAt || booking.paypalCaptureStartedAt > staleBefore) {
+      return { paid: false, resolved: false };
+    }
+  }
+
+  if (["CREATED", "SAVED", "APPROVED", "VOIDED"].includes(order.status)) {
+    return { paid: false, resolved: true };
+  }
+
+  return { paid: false, resolved: false };
 };

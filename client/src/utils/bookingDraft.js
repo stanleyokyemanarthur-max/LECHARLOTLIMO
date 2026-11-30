@@ -127,6 +127,7 @@ export function saveBookingDraft({
   step = "reserve",
   selectedCarId = null,
   estimate = null,
+  bookingId = null,
 }) {
   const sanitizedTrip = sanitizeTripData(tripData);
   if (!sanitizedTrip) {
@@ -144,6 +145,10 @@ export function saveBookingDraft({
     selectedCarId:
       typeof selectedCarId === "string" && selectedCarId.length <= 100
         ? selectedCarId
+        : null,
+    bookingId:
+      typeof bookingId === "string" && /^[a-f\d]{24}$/i.test(bookingId)
+        ? bookingId
         : null,
     farePreview: sanitizeFarePreview(estimate),
   };
@@ -185,6 +190,11 @@ export function loadBookingDraft() {
         typeof draft.selectedCarId === "string" &&
         draft.selectedCarId.length <= 100
           ? draft.selectedCarId
+          : null,
+      bookingId:
+        typeof draft.bookingId === "string" &&
+        /^[a-f\d]{24}$/i.test(draft.bookingId)
+          ? draft.bookingId
           : null,
       farePreview: sanitizeFarePreview(draft.farePreview),
     };

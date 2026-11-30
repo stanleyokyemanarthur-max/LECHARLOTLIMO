@@ -1,6 +1,5 @@
 import Car from "../models/Car.js";
-import Booking from "../models/Booking.js";
-import dayjs from "dayjs";
+import { getFleetUsageForInterval } from "../services/bookingAvailability.js";
 
 // ✅ Allowed fields for updates
 const CAR_UPDATE_FIELDS = ["name", "type", "seats", "transmission", "fuel", "speed", "perMileRate", "rateMultiplier", "totalUnits", "description", "status"];
@@ -92,21 +91,7 @@ export const deleteCar = async (req, res) => {
 
 
 export const getFleetAvailability = async (req, res) => {
-  console.log("=== AVAILABILITY HIT ===");
-  console.log(req.query);
-
-
-
   try {
-    console.log("STEP 1");
-
-    // first await
-
-    console.log("STEP 2");
-
-    // second await
-
-    console.log("STEP 3");
     const { from, to } = req.query;
 
     if (!from || !to) {
@@ -115,84 +100,31 @@ export const getFleetAvailability = async (req, res) => {
 
     const start = new Date(from);
     const end = new Date(to);
-
-    const activeStatuses = ["pending", "confirmed", "enroute"];
-
-    // 1. Get cars
-    const cars = await Car.find().lean();
-
-    // 2. Get overlapping bookings
-    const bookings = await Booking.find({
-      status: { $in: activeStatuses },
-      pickupDate: { $exists: true, $ne: null, $lt: end },
-      dropoffDate: { $exists: true, $ne: null, $gt: start },
-    }).lean();
-
-    const allBookings = await Booking.find().lean();
-
-console.log("ALL BOOKINGS:", allBookings.length);
-
-allBookings.forEach(b => {
-  console.log(
-    b._id.toString(),
-    b.status,
-    b.paymentStatus,
-    b.pickupDate,
-    b.dropoffDate,
-    b.fleetKey
-  );
-});
-
-
-
-
-
-    // 3. Build fleet usage map (KEY FIX)
-    const fleetMap = new Map();
-
-    for (const b of bookings) {
-      const key = b.fleetKey || b.carSnapshot?.fleetKey;
-
-      console.log(
-        "COUNTING",
-        b._id,
-        "KEY:",
-        key
-      );
-
-      if (!key) continue;
-
-      fleetMap.set(key, (fleetMap.get(key) || 0) + 1);
+    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) {
+      return res.status(400).json({ message: "Invalid date range" });
+    }
+    if (end <= start) {
+      return res.status(400).json({ message: "End date must be after start date" });
     }
 
-    console.log("FLEET MAP");
-    console.log([...fleetMap.entries()]);
+    const [cars, fleetUsage] = await Promise.all([
+      Car.find().lean(),
+      getFleetUsageForInterval({ start, end }),
+    ]);
 
-    // 4. Compute availability per fleetKey
+
+
+
+
+
     const result = cars.map((car) => {
-      console.log(
-        "CAR:",
-        car.name,
-        "fleetKey:",
-        car.fleetKey,
-        "map value:",
-        fleetMap.get(car.fleetKey)
-      );
-      const used = fleetMap.get(car.fleetKey) || 0;
-
-      const availableUnits = Math.max(0, car.totalUnits - used);
+      const used = fleetUsage.get(car.fleetKey) || 0;
+      const availableUnits = Math.max(0, Number(car.totalUnits) - used);
 
 
 
 
 
-      console.log(
-        car.name,
-        "total:", car.totalUnits,
-        "used:", used,
-        "available:", availableUnits,
-        "soldout:", availableUnits === 0
-      );
       return {
         ...car,
         usedUnits: used,

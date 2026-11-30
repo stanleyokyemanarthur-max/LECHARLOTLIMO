@@ -25,6 +25,7 @@ import AdminBookings from "./Pages/admin/AdminBookings";
 import AdminUsers from "./Pages/admin/AdminUsers";
 import AdminCars from "./Pages/admin/AdminCars";
 import BookingSuccess from "./Pages/BookingSuccess"; 
+import GuestBooking from "./Pages/GuestBooking";
 import ReservationForm from "./Pages/ReservationForm";
 import ReservationPage from "./Pages/ReservationPage";
 import SelectCar from "./Pages/SelectCar";
@@ -143,9 +144,7 @@ function App() {
 
             <Route path="/booking-cancelled" element={<BookingCancelled />} />
 
-            <Route path="/admin" element={<AdminLayout />}>
-
-            </Route>
+            <Route path="/guest-booking" element={<GuestBooking />} />
 
             {/* Admin routes */}
             <Route

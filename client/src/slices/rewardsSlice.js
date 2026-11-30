@@ -8,8 +8,6 @@ export const fetchRewards = createAsyncThunk(
     try {
       const token = getState().auth.token;
 
-      console.log("🎟️ TOKEN USED FOR REWARDS:", token);
-
       const res = await rewardsApi.fetchMyRewards(token);
       return res.data;
     } catch (err) {

@@ -50,7 +50,7 @@ export default function AdminRewardsPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-2 mb-4 items-center">
-        {["all", "AVAILABLE", "LOCKED", "QUEUED", "USED", "CANCELLED"].map((s) => (
+        {["all", "AVAILABLE", "LOCKED", "QUEUED", "USED", "EXPIRED"].map((s) => (
           <button
             key={s}
             onClick={() => setFilterStatus(s)}

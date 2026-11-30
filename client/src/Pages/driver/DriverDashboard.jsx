@@ -4,6 +4,25 @@ import React, { useEffect, useState } from "react";
 import axios from "axios";
 import { useSelector } from "react-redux";
 
+const getCustomerContact = (booking) => ({
+  name: booking.user?.name || booking.guestDetails?.fullName || "Guest",
+  email: booking.user?.email || booking.guestDetails?.email || "N/A",
+  phone: booking.user?.phone || booking.guestDetails?.phone || "N/A",
+});
+
+const formatDateTime = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : date.toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+};
+
 function DriverDashboard() {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +47,7 @@ function DriverDashboard() {
 
         setBookings(res.data);
       } catch (error) {
-        console.error("Error fetching bookings:", error);
+        console.error("Error fetching bookings:", error.response?.data?.error || error.message);
       } finally {
         setLoading(false);
       }
@@ -130,32 +149,44 @@ function DriverDashboard() {
 
                 <td className="px-3 sm:px-4 py-2">
                   <div className="font-semibold text-xs sm:text-sm">
-                    {b.user?.name ||
-                      `${b.guest?.firstName || ""} ${b.guest?.lastName || ""}`.trim() ||
-                      "Guest"}
+                    {getCustomerContact(b).name}
                   </div>
                   <div className="text-[10px] sm:text-xs text-gray-400">
-                    {b.user?.email || b.guest?.email || "N/A"}
+                    {getCustomerContact(b).email}
+                  </div>
+                  <div className="mt-1 text-[10px] sm:text-xs text-gray-300">
+                    {b.passengers ?? 1} passengers · {b.luggage ?? 0} luggage
                   </div>
                 </td>
 
                 <td className="px-3 sm:px-4 py-2 text-xs sm:text-sm">
-                  {b.user?.phone || b.guest?.phone || "N/A"}
+                  {getCustomerContact(b).phone}
                 </td>
 
                 <td className="px-3 sm:px-4 py-2 text-xs sm:text-sm">
-                  {b.car?.name}
+                  {b.car?.name || b.carSnapshot?.name || "—"}
                 </td>
 
                 <td className="px-3 py-2 text-xs">
                   <div className="truncate" title={b.pickupLocation}>
                     {b.pickupLocation}
                   </div>
+                  {b.flightNumber && (
+                    <div className="mt-1 text-[10px] text-gray-300">
+                      Flight {b.flightNumber}
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   {b.tripType === "roundTrip"
                     ? "Round Trip"
                     : "One Way"}
+                  {b.tripType === "roundTrip" && b.returnTrip && (
+                    <div className="mt-1 text-[10px] text-gray-300">
+                      <div>{b.returnTrip.pickupLocation} → {b.returnTrip.dropoffLocation}</div>
+                      <div>{formatDateTime(b.returnTrip.pickupDate)}</div>
+                    </div>
+                  )}
                 </td>
 
                 <td className="px-3 py-2 text-xs">
@@ -247,23 +278,29 @@ function DriverDashboard() {
           >
             <div>
               <p className="text-xs text-gray-400">Customer</p>
-              <p className="font-semibold">{b.user?.name || "N/A"}</p>
-              <p className="text-sm text-gray-400">{b.user?.email}</p>
+              <p className="font-semibold">{getCustomerContact(b).name}</p>
+              <p className="text-sm text-gray-400">{getCustomerContact(b).email}</p>
+              <p className="text-sm text-gray-300">
+                {b.passengers ?? 1} passengers · {b.luggage ?? 0} luggage
+              </p>
             </div>
 
             <div>
               <p className="text-xs text-gray-400">Phone</p>
-              <p>{b.user?.phone || "N/A"}</p>
+              <p>{getCustomerContact(b).phone}</p>
             </div>
 
             <div>
               <p className="text-xs text-gray-400">Vehicle</p>
-              <p>{b.car?.name}</p>
+              <p>{b.car?.name || b.carSnapshot?.name || "—"}</p>
             </div>
 
             <div>
               <p className="text-xs text-gray-400">Pickup</p>
               <p>{b.pickupLocation}</p>
+              {b.flightNumber && (
+                <p className="text-sm text-gray-300">Flight {b.flightNumber}</p>
+              )}
             </div>
 
             <div>
@@ -271,15 +308,17 @@ function DriverDashboard() {
               <p>{b.dropoffLocation}</p>
             </div>
 
+            {b.tripType === "roundTrip" && b.returnTrip && (
+              <div>
+                <p className="text-xs text-gray-400">Return Trip</p>
+                <p>{b.returnTrip.pickupLocation} → {b.returnTrip.dropoffLocation}</p>
+                <p className="text-sm text-gray-300">{formatDateTime(b.returnTrip.pickupDate)}</p>
+              </div>
+            )}
+
             <div>
               <p className="text-xs text-gray-400">Pickup Time</p>
-              <p>{new Date(b.pickupDate).toLocaleString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              })}</p>
+              <p>{formatDateTime(b.pickupDate)}</p>
             </div>
 
             <div>

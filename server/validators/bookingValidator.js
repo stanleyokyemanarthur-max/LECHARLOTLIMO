@@ -33,8 +33,45 @@ export const bookingValidationRules = [
       }
       return true;
     }),
-    body("rewardId")
+  body("guestDetails.fullName")
+    .if((_value, { req }) => !req.user)
+    .trim()
+    .notEmpty().withMessage("Guest full name is required")
+    .isLength({ min: 2, max: 120 }).withMessage("Guest full name must be between 2 and 120 characters"),
+
+  body("guestDetails.email")
+    .if((_value, { req }) => !req.user)
+    .trim()
+    .notEmpty().withMessage("Guest email is required")
+    .isEmail().withMessage("Valid guest email is required")
+    .isLength({ max: 254 }).withMessage("Guest email is too long"),
+
+  body("guestDetails.phone")
+    .if((_value, { req }) => !req.user)
+    .trim()
+    .notEmpty().withMessage("Guest phone is required")
+    .custom((value) => {
+      if (value.replace(/\D/g, "").length < 7) {
+        throw new Error("Valid guest phone is required");
+      }
+      return true;
+    })
+    .isLength({ max: 32 }).withMessage("Guest phone is too long"),
+
+  body("guestAccessTokenHash")
+    .if((_value, { req }) => !req.user)
+    .optional({ values: "undefined" })
+    .matches(/^[a-f0-9]{64}$/i)
+    .withMessage("Guest access hash must be a SHA-256 hash"),
+
+  body("rewardId")
     .optional()
     .isMongoId()
-    .withMessage("Invalid reward ID"),
+    .withMessage("Invalid reward ID")
+    .custom((_value, { req }) => {
+      if (!req.user) {
+        throw new Error("Guest bookings cannot use rewards");
+      }
+      return true;
+    }),
 ];

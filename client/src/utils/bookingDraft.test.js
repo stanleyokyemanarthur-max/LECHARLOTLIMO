@@ -33,6 +33,7 @@ test("booking drafts preserve trip and fare previews without storing extra field
     tripData: { ...validTrip(), privateNote: "not allowlisted" },
     step: "final-details",
     selectedCarId: "car-123",
+    bookingId: "507f1f77bcf86cd799439011",
     estimate: {
       totalPrice: 125,
       outbound: { estimatedPrice: 125, distanceMiles: 18 },
@@ -42,8 +43,21 @@ test("booking drafts preserve trip and fare previews without storing extra field
   const draft = loadBookingDraft();
   assert.equal(draft.tripData.pickupLocation, "Airport");
   assert.equal(draft.selectedCarId, "car-123");
+  assert.equal(draft.bookingId, "507f1f77bcf86cd799439011");
   assert.equal(draft.farePreview.totalPrice, 125);
   assert.equal("privateNote" in draft.tripData, false);
+  clearBookingDraft();
+});
+
+test("booking drafts only preserve valid existing booking IDs", () => {
+  clearBookingDraft();
+  saveBookingDraft({
+    tripData: validTrip(),
+    step: "final-details",
+    bookingId: "not-an-object-id",
+  });
+
+  assert.equal(loadBookingDraft().bookingId, null);
   clearBookingDraft();
 });
 

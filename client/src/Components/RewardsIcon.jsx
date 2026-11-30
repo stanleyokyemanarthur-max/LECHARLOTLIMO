@@ -4,7 +4,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { fetchRewards } from "../slices/rewardsSlice";
 import RewardsDrawer from "./RewardsDrawer";
 
-function RewardsIcon() {
+function RewardsIcon({ onSelectReward, selectedRewardId }) {
   const dispatch = useDispatch();
   const [isOpen, setIsOpen] = useState(false);
 
@@ -21,12 +21,6 @@ function RewardsIcon() {
   useEffect(() => {
     dispatch(fetchRewards());
   }, [dispatch]);
-
-  // DEBUG: log Redux rewards
-  useEffect(() => {
-    console.log("All rewards from Redux:", rewards);
-    console.log("Available rewards for badge:", availableRewards);
-  }, [rewards, availableRewards]);
 
   if (rewardsCount === 0) return null;
 
@@ -50,6 +44,8 @@ function RewardsIcon() {
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         rewards={availableRewards}
+        onSelectReward={onSelectReward}
+        selectedRewardId={selectedRewardId}
       />
     </>
   );

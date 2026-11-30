@@ -36,10 +36,11 @@ export const evaluateMilestones = async ({
 
     if (!achieved) continue;
 
-    // 🔒 Prevent duplicate rewards
+    const reference = `milestone:${milestone._id}`;
+
     const alreadyGranted = await Reward.findOne({
       user: user._id,
-      title: milestone.rewardTemplate.title,
+      reference,
     });
 
     if (alreadyGranted) continue;

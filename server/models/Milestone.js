@@ -20,7 +20,7 @@ const milestoneSchema = new mongoose.Schema(
       description: { type: String, default: "" },
       type: {
         type: String,
-        enum: ["freeRide", "voucher"],
+        enum: ["freeRide", "discount"],
         required: true,
       },
       value: { type: Number, default: 0 },

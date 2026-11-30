@@ -1,23 +1,59 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { API_ORIGIN } from "../config/api";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import axios from "axios";
 import { toast } from "react-toastify";
 import PayPalButton from "../Components/PayPalButtons";
+import RewardsIcon from "../Components/RewardsIcon";
 import { logout } from "../slices/authSlice";
+import { fetchRewards } from "../slices/rewardsSlice";
 import {
   loadBookingDraft,
   saveBookingDraft,
 } from "../utils/bookingDraft";
+import { normalizeAuthUser } from "../utils/authSession";
+import {
+  clearGuestBookingAccess,
+  clearPendingGuestBookingToken,
+  createGuestAccessCredential,
+  loadGuestBookingAccess,
+  saveGuestBookingAccess,
+} from "../utils/guestBookingSession";
+
+const bookingMatchesTrip = (booking, rideInfo, selectedCar) => {
+  const bookingCarId = booking?.car?._id || booking?.car;
+  return Boolean(
+    booking &&
+      String(bookingCarId) === String(selectedCar?._id) &&
+      booking.pickupLocation === rideInfo?.pickupLocation &&
+      booking.dropoffLocation === rideInfo?.dropoffLocation &&
+      new Date(booking.pickupDate).getTime() ===
+        new Date(rideInfo?.pickupDate).getTime()
+  );
+};
 
 function FinalDetails() {
-  const [bookingId, setBookingId] = useState(null);
+  const [bookingId, setBookingId] = useState(
+    () => loadBookingDraft()?.bookingId || null,
+  );
   const [bookingReady, setBookingReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [startingPayment, setStartingPayment] = useState(false);
+  const [restoringGuestBooking, setRestoringGuestBooking] = useState(false);
+  const [bookingLoadError, setBookingLoadError] = useState(false);
+  const [finalQuote, setFinalQuote] = useState(null);
+  const [selectedRewardId, setSelectedRewardId] = useState(null);
+  const [guestAccess, setGuestAccess] = useState(() => loadGuestBookingAccess());
+  const [guestDetails, setGuestDetails] = useState({ fullName: "", email: "", phone: "" });
+  const [contactErrors, setContactErrors] = useState({});
+  const guestRestoreAttempted = useRef(false);
+  const registeredRestoreAttempted = useRef(false);
   const location = useLocation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const bookingFlow = useSelector((state) => state.bookings);
+  const rewards = useSelector((state) => state.rewards.items) || [];
   const rideInfo = location.state?.rideInfo || bookingFlow.tripData;
   const selectedCar = location.state?.selectedCar || bookingFlow.selectedCar;
   const estimate = location.state?.estimate || bookingFlow.estimate;
@@ -27,11 +63,10 @@ function FinalDetails() {
   const outboundFare = Number(outboundEstimate.estimatedPrice || 0);
   const returnFare = Number(returnEstimate.estimatedPrice || 0);
 
-  const { userInfo: user, token: authToken } = useSelector(
-    (state) => state.auth,
-  );
-  const [loading, setLoading] = useState(false);
-  const [finalQuote, setFinalQuote] = useState(null);
+  const { userInfo, token: authToken } = useSelector((state) => state.auth);
+  const user = normalizeAuthUser(userInfo);
+  const isRegisteredCustomer = Boolean(authToken && user?.role === "customer");
+  const isGuest = !isRegisteredCustomer;
   const totalDistance =
     Number(outboundEstimate.distanceMiles || 0) +
     Number(returnEstimate.distanceMiles || 0);
@@ -43,6 +78,51 @@ function FinalDetails() {
   const isRoundTrip =
     estimate?.tripType === "roundTrip" ||
     rideInfo?.tripType === "roundTrip";
+  const hasAvailableRewards = rewards.some(
+    (reward) => reward.status === "AVAILABLE" && !reward.isSlotFull,
+  );
+  const selectedReward = rewards.find((reward) => reward._id === selectedRewardId);
+
+  const handleAuthExpired = useCallback(() => {
+    try {
+      saveBookingDraft({
+        tripData: rideInfo,
+        step: "final-details",
+        selectedCarId: selectedCar?._id,
+        estimate,
+        bookingId,
+      });
+    } catch (draftError) {
+      toast.error(draftError.message || "Booking details could not be saved.");
+    }
+
+    setStartingPayment(false);
+
+    if (isGuest) {
+      clearGuestBookingAccess();
+      clearPendingGuestBookingToken();
+      setGuestAccess(null);
+      toast.error("Guest booking access has expired or was revoked. Open guest booking status for help.");
+      navigate("/guest-booking", { replace: true });
+      return;
+    }
+
+    dispatch(logout());
+    toast.info("Your session expired. Sign in again to resume this reservation.");
+    navigate("/login", {
+      replace: true,
+      state: { message: "Sign in to resume your existing reservation." },
+    });
+  }, [bookingId, dispatch, estimate, isGuest, navigate, rideInfo, selectedCar]);
+
+  const completeFreeBooking = useCallback((completedBookingId) => {
+    dispatch(fetchRewards());
+    toast.success("Your free ride reward was applied.");
+    navigate(
+      `/booking-success?source=reward&bookingId=${encodeURIComponent(completedBookingId)}`,
+      { replace: true },
+    );
+  }, [dispatch, navigate]);
 
   useEffect(() => {
     if (rideInfo && selectedCar) return;
@@ -56,6 +136,178 @@ function FinalDetails() {
     );
   }, [bookingFlow.tripData, navigate, rideInfo, selectedCar]);
 
+  useEffect(() => {
+    if (
+      !isGuest ||
+      !guestAccess ||
+      !rideInfo ||
+      !selectedCar ||
+      guestRestoreAttempted.current
+    ) {
+      return;
+    }
+
+    guestRestoreAttempted.current = true;
+    let cancelled = false;
+    setRestoringGuestBooking(true);
+
+    const restoreBooking = async () => {
+      const headers = {
+        Authorization: `Bearer ${guestAccess.guestAccessToken}`,
+      };
+
+      try {
+        const bookingRes = await axios.get(
+          `${API_ORIGIN}/api/bookings/${guestAccess.bookingId}`,
+          { headers },
+        );
+        const booking = bookingRes.data.booking || bookingRes.data;
+        if (cancelled) return;
+
+        if (!bookingMatchesTrip(booking, rideInfo, selectedCar)) {
+          setBookingLoadError(true);
+          toast.error("The saved booking does not match this trip. Open booking status or start a new reservation.");
+          return;
+        }
+
+        if (
+          booking.paymentStatus === "paid" ||
+          !["pending", "confirmed", "enroute"].includes(booking.status)
+        ) {
+          navigate("/guest-booking", { replace: true });
+          return;
+        }
+
+        const quoteRes = await axios.post(
+          `${API_ORIGIN}/api/bookings/finalize-quote`,
+          { bookingId: guestAccess.bookingId },
+          { headers },
+        );
+        if (cancelled) return;
+
+        setFinalQuote(quoteRes.data.quote);
+        setBookingId(guestAccess.bookingId);
+        setBookingReady(true);
+        if (quoteRes.data.freeBooking) {
+          completeFreeBooking(guestAccess.bookingId);
+          return;
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if ([401, 403, 404].includes(err.response?.status)) {
+          clearGuestBookingAccess();
+          setGuestAccess(null);
+          toast.error("This guest booking link is no longer valid. Start a new reservation.");
+          navigate("/reserve", { replace: true });
+          return;
+        }
+
+        setBookingLoadError(true);
+        toast.error(
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Unable to restore the saved guest booking.",
+        );
+      } finally {
+        if (!cancelled) setRestoringGuestBooking(false);
+      }
+    };
+
+    restoreBooking();
+    return () => {
+      cancelled = true;
+      guestRestoreAttempted.current = false;
+    };
+  }, [completeFreeBooking, guestAccess, isGuest, navigate, rideInfo, selectedCar]);
+
+  useEffect(() => {
+    if (
+      !isRegisteredCustomer ||
+      !bookingId ||
+      bookingReady ||
+      registeredRestoreAttempted.current ||
+      !rideInfo ||
+      !selectedCar
+    ) {
+      return;
+    }
+
+    registeredRestoreAttempted.current = true;
+    let cancelled = false;
+    setRestoringGuestBooking(true);
+
+    const restoreRegisteredBooking = async () => {
+      const headers = { Authorization: `Bearer ${authToken}` };
+
+      try {
+        const bookingRes = await axios.get(
+          `${API_ORIGIN}/api/bookings/${encodeURIComponent(bookingId)}`,
+          { headers },
+        );
+        const booking = bookingRes.data.booking || bookingRes.data;
+        if (cancelled) return;
+
+        if (!bookingMatchesTrip(booking, rideInfo, selectedCar)) {
+          setBookingLoadError(true);
+          toast.error("The saved booking does not match this trip. Open My Bookings or start a new reservation.");
+          return;
+        }
+
+        if (
+          booking.paymentStatus === "paid" ||
+          !["pending", "confirmed", "enroute"].includes(booking.status)
+        ) {
+          navigate("/mybookings", { replace: true });
+          return;
+        }
+
+        const quoteRes = await axios.post(
+          `${API_ORIGIN}/api/bookings/finalize-quote`,
+          { bookingId },
+          { headers },
+        );
+        if (cancelled) return;
+
+        setFinalQuote(quoteRes.data.quote);
+        setBookingReady(true);
+        if (quoteRes.data.freeBooking) {
+          completeFreeBooking(bookingId);
+          return;
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err.response?.status === 401) {
+          handleAuthExpired();
+          return;
+        }
+
+        setBookingLoadError(true);
+        toast.error(
+          err.response?.data?.error ||
+          err.response?.data?.message ||
+          "Unable to restore the saved booking.",
+        );
+      } finally {
+        if (!cancelled) setRestoringGuestBooking(false);
+      }
+    };
+
+    restoreRegisteredBooking();
+    return () => {
+      cancelled = true;
+      registeredRestoreAttempted.current = false;
+    };
+  }, [
+    authToken,
+    bookingId,
+    bookingReady,
+    completeFreeBooking,
+    handleAuthExpired,
+    isRegisteredCustomer,
+    navigate,
+    rideInfo,
+    selectedCar,
+  ]);
 
   if (!rideInfo || !selectedCar) {
     return (
@@ -70,7 +322,9 @@ function FinalDetails() {
   );
 
   const displayTotal =
-    Number(finalQuote?.pricing?.totalFare) || estimatedTotal;
+    finalQuote?.pricing?.totalFare != null
+      ? Number(finalQuote.pricing.totalFare)
+      : estimatedTotal;
   const displayOutboundFare = Number(
     finalQuote?.pricing?.outboundFare ?? outboundFare
   );
@@ -85,46 +339,73 @@ function FinalDetails() {
   );
   const displayDistance = Number(finalQuote?.totalDistance ?? totalDistance);
 
-  const resumeAfterExpiredAuth = () => {
-    try {
-      saveBookingDraft({
-        tripData: rideInfo,
-        step: "final-details",
-        selectedCarId: selectedCar?._id,
-        estimate,
-      });
-    } catch (draftError) {
-      toast.error(draftError.message || "Booking details could not be saved.");
-      return;
+  const validateGuestDetails = () => {
+    if (!isGuest) return true;
+
+    const fullName = guestDetails.fullName.trim();
+    const email = guestDetails.email.trim().toLowerCase();
+    const phone = guestDetails.phone.trim();
+    const errors = {};
+
+    if (fullName.length < 2 || fullName.length > 120) {
+      errors.fullName = "Enter your full name (2–120 characters).";
     }
-    dispatch(logout());
-    navigate("/login", {
-      replace: true,
-      state: { bookingAuthRequired: true },
-    });
+    if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      errors.email = "Enter a valid email address.";
+    }
+    if (phone.length > 32 || phone.replace(/\D/g, "").length < 7) {
+      errors.phone = "Enter a valid phone number with at least 7 digits.";
+    }
+
+    setContactErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      toast.error("Check the guest contact details before confirming.");
+      return false;
+    }
+
+    setGuestDetails({ fullName, email, phone });
+    return true;
   };
 
-  // 🔹 Save booking & redirect to Stripe checkout
-  const handleBookingConfirm = async () => {
-    try {
-      setLoading(true);
+  const getRegisteredHeaders = () => ({
+    Authorization: `Bearer ${authToken}`,
+  });
 
+  const getBookingHeaders = () => {
+    if (isRegisteredCustomer) return getRegisteredHeaders();
+    return guestAccess
+      ? { Authorization: `Bearer ${guestAccess.guestAccessToken}` }
+      : {};
+  };
+
+  const handleBookingConfirm = async () => {
+    setLoading(true);
+    setBookingLoadError(false);
+    let createdBookingId = null;
+
+    try {
       if (
         !rideInfo.pickupLocation ||
         !rideInfo.dropoffLocation ||
         Number(outboundEstimate.distanceMiles || 0) <= 0
       ) {
-        alert("Incomplete ride information.");
+        toast.error("Incomplete ride information.");
         return;
       }
 
       if (!selectedCar?._id) {
-        alert("No car selected.");
+        toast.error("No vehicle selected.");
         return;
       }
 
+      if (!validateGuestDetails()) return;
+
       const bookingPayload = {
         car: selectedCar._id,
+        rewardId: isRegisteredCustomer ? selectedRewardId : undefined,
 
         pickupIsAirport: rideInfo.pickupIsAirport || false,
         dropoffIsAirport: rideInfo.dropoffIsAirport || false,
@@ -168,120 +449,120 @@ function FinalDetails() {
           : null,
       };
 
+      let booking;
+      let issuedGuestToken = null;
+      let guestCredential = null;
+      const creationHeaders = isRegisteredCustomer
+        ? getRegisteredHeaders()
+        : {};
 
-      const headers = { Authorization: `Bearer ${authToken}` };
-
-      // CREATE BOOKING
-      const bookingRes = await axios.post(
-
-        `${API_ORIGIN}/api/bookings`,
-        bookingPayload,
-        { headers }
-
-
-      );
-
-
-      const booking = bookingRes.data.booking;
-
-
-      // FINALIZE BACKEND PRICE
-      const quoteRes = await axios.post(
-        `${API_ORIGIN}/api/bookings/finalize-quote`,
-        {
-          bookingId: booking._id,
-        },
-        { headers }
-      );
-
-
-      setFinalQuote(quoteRes.data.quote);
-      setBookingId(booking._id);
-      setBookingReady(true);
-
-
-      toast.success(
-        "Booking confirmed. Choose your payment method below."
-      );
-
-
-    } catch (err) {
-
-      console.error("Booking request failed:", err.message);
-
-      if (err.response?.status === 401) {
-        resumeAfterExpiredAuth();
-        return;
+      if (isGuest) {
+        guestCredential = await createGuestAccessCredential(JSON.stringify(bookingPayload));
+        bookingPayload.guestAccessTokenHash = guestCredential.guestAccessTokenHash;
+        bookingPayload.guestDetails = {
+          fullName: guestDetails.fullName.trim(),
+          email: guestDetails.email.trim().toLowerCase(),
+          phone: guestDetails.phone.trim(),
+        };
       }
 
-      // EXISTING PAYMENT / BOOKING RESUME
-      if (err.response?.data?.resumePayment) {
-
-        try {
-
-          const booking = err.response.data.booking;
-
-
-          const headers = { Authorization: `Bearer ${authToken}` };
-
-
-          const quoteRes = await axios.post(
-            `${API_ORIGIN}/api/bookings/finalize-quote`,
-            {
-              bookingId: booking._id,
-            },
-            { headers }
-          );
-
-
-          setFinalQuote(quoteRes.data.quote);
-          setBookingId(booking._id);
-          setBookingReady(true);
-
-
-          toast.info(
-            "Existing booking found. Choose your payment method below."
-          );
-
-
+      try {
+        const bookingRes = await axios.post(
+          `${API_ORIGIN}/api/bookings`,
+          bookingPayload,
+          { headers: creationHeaders },
+        );
+        booking = bookingRes.data.booking;
+        issuedGuestToken = bookingRes.data.guestAccessToken || guestCredential?.guestAccessToken || null;
+      } catch (err) {
+        if (err.response?.status === 401) {
+          handleAuthExpired();
           return;
-
-
-        } catch (paymentErr) {
-
-          console.error("Booking quote could not be resumed:", paymentErr.message);
-
-          if (paymentErr.response?.status === 401) {
-            resumeAfterExpiredAuth();
-            return;
-          }
-
-          toast.error(
-            "Unable to resume payment."
-          );
-
-          return;
+        }
+        if (err.response?.data?.resumePayment) {
+          booking = err.response.data.booking;
+          issuedGuestToken =
+            err.response.data.guestAccessToken ||
+            guestCredential?.guestAccessToken ||
+            null;
+        } else {
+          throw err;
         }
       }
 
+      if (!booking?._id) {
+        throw new Error("The booking response was incomplete. Please try again.");
+      }
+      if (!bookingMatchesTrip(booking, rideInfo, selectedCar)) {
+        throw new Error("The returned booking does not match this trip. Please try again.");
+      }
+      createdBookingId = booking._id;
+
+      if (isRegisteredCustomer) {
+        registeredRestoreAttempted.current = true;
+      }
+
+      let bookingHeaders = creationHeaders;
+      if (isGuest) {
+        if (!issuedGuestToken) {
+          throw new Error("Secure guest booking access was not issued. Please try again.");
+        }
+
+        const access = {
+          bookingId: booking._id,
+          guestAccessToken: issuedGuestToken,
+        };
+        guestRestoreAttempted.current = true;
+        setGuestAccess(access);
+        setBookingId(booking._id);
+        bookingHeaders = { Authorization: `Bearer ${access.guestAccessToken}` };
+
+        try {
+          saveGuestBookingAccess(access);
+        } catch {
+          toast.warn("Keep this tab open to finish payment. This browser could not save guest access for a reload.");
+        }
+        clearPendingGuestBookingToken();
+      } else {
+        setBookingId(booking._id);
+      }
+
+      const quoteRes = await axios.post(
+        `${API_ORIGIN}/api/bookings/finalize-quote`,
+        { bookingId: booking._id },
+        { headers: bookingHeaders },
+      );
+
+      setFinalQuote(quoteRes.data.quote);
+      setBookingReady(true);
+      if (quoteRes.data.freeBooking) {
+        completeFreeBooking(booking._id);
+        return;
+      }
+      toast.success("Booking created. Choose your payment method below.");
+
+
+    } catch (err) {
+      if (err.response?.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      if (createdBookingId) {
+        setBookingId(createdBookingId);
+        setBookingReady(false);
+        setBookingLoadError(true);
+      }
 
       const errorMessage =
         err.response?.data?.error ||
-        err.response?.data?.message;
+        err.response?.data?.message ||
+        err.message;
 
-
-      if (errorMessage === "CAR_UNAVAILABLE") {
-
-        toast.error(
-          "Sorry, all vehicles of this model are reserved for the selected time."
-        );
-
-      } else {
-
-        toast.error(
-          errorMessage || "Booking failed."
-        );
-      }
+      toast.error(
+        errorMessage === "CAR_UNAVAILABLE"
+          ? "Sorry, all vehicles of this model are reserved for the selected time."
+          : errorMessage || "Booking failed.",
+      );
 
 
     } finally {
@@ -290,26 +571,85 @@ function FinalDetails() {
 
     }
   };
-  const handleStripePayment = async () => {
+  const retryBookingSetup = async () => {
+    if (!bookingId || loading) return;
+
+    setLoading(true);
+    setBookingLoadError(false);
     try {
-      const headers = { Authorization: `Bearer ${authToken}` };
+      let headers;
+      if (isRegisteredCustomer) {
+        headers = getRegisteredHeaders();
+      } else if (guestAccess) {
+        headers = { Authorization: `Bearer ${guestAccess.guestAccessToken}` };
+        try {
+          saveGuestBookingAccess({
+            bookingId: guestAccess.bookingId,
+            guestAccessToken: guestAccess.guestAccessToken,
+          });
+        } catch {
+          toast.warn("Keep this tab open to finish payment. Guest access could not be saved for a reload.");
+        }
+      } else {
+        throw new Error("Guest booking access is unavailable. Start a new reservation.");
+      }
 
-      const stripeRes = await axios.post(
-        `${API_ORIGIN}/api/payments/create-checkout-session`,
-        {
-          bookingId,
-        },
-        { headers }
+      const quoteRes = await axios.post(
+        `${API_ORIGIN}/api/bookings/finalize-quote`,
+        { bookingId },
+        { headers },
       );
-
-      window.location.href = stripeRes.data.url;
-    } catch (err) {
-      console.error("Stripe checkout request failed:", err.message);
-      if (err.response?.status === 401) {
-        resumeAfterExpiredAuth();
+      setFinalQuote(quoteRes.data.quote);
+      setBookingReady(true);
+      if (quoteRes.data.freeBooking) {
+        completeFreeBooking(bookingId);
         return;
       }
-      toast.error("Unable to start Stripe checkout.");
+      toast.success("Booking ready. Choose your payment method below.");
+    } catch (err) {
+      if (err.response?.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      setBookingLoadError(true);
+      toast.error(
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Unable to finish setting up this booking.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleStripePayment = async () => {
+    if (!bookingId || (!isRegisteredCustomer && !guestAccess)) {
+      toast.error("Confirm the booking before starting payment.");
+      return;
+    }
+
+    setStartingPayment(true);
+    try {
+      const stripeRes = await axios.post(
+        `${API_ORIGIN}/api/payments/create-checkout-session`,
+        { bookingId },
+        { headers: getBookingHeaders() },
+      );
+
+      if (!stripeRes.data.url) throw new Error("Stripe checkout URL was not returned.");
+      window.location.href = stripeRes.data.url;
+    } catch (err) {
+      if (err.response?.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      toast.error(
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Unable to start Stripe checkout.",
+      );
+    } finally {
+      setStartingPayment(false);
     }
   };
 
@@ -543,37 +883,204 @@ function FinalDetails() {
           {/* PASSENGER INFO */}
           <div className="bg-[#141414] p-6 rounded-2xl border border-[#2a2a2a]">
             <h3 className="text-lg font-semibold mb-4 text-[#D4AF37]">
-              Passenger Details
+              {isGuest ? "Guest Contact Details" : "Passenger Details"}
             </h3>
 
-            {user ? (
+            {isRegisteredCustomer ? (
               <div className="space-y-2 text-sm text-gray-300">
-                <p>{user.firstName} {user.lastName}</p>
-                <p>{user.email}</p>
-                <p>{user.phone}</p>
+                <p>
+                  {user?.name ||
+                    [user?.firstName, user?.lastName].filter(Boolean).join(" ") ||
+                    "Customer"}
+                </p>
+                <p>{user?.email}</p>
+                <p>{user?.phone}</p>
               </div>
-            ) : (
-              <p className="text-gray-400 text-sm">
-                Sign in to your customer account to complete this booking.
+            ) : bookingReady ? (
+              <p className="text-gray-300 text-sm">
+                Your contact details are saved with this guest booking. No account is required.
               </p>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-gray-400 text-sm">
+                  Book as a guest without creating an account. We’ll send your confirmation and trip updates to these details.
+                </p>
+                <div>
+                  <label htmlFor="guest-full-name" className="mb-1 block text-sm text-gray-300">
+                    Full name
+                  </label>
+                  <input
+                    id="guest-full-name"
+                    name="fullName"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={guestDetails.fullName}
+                    onChange={(event) => {
+                      setGuestDetails((prev) => ({ ...prev, fullName: event.target.value }));
+                      setContactErrors((prev) => ({ ...prev, fullName: "" }));
+                    }}
+                    aria-invalid={Boolean(contactErrors.fullName)}
+                    aria-describedby={contactErrors.fullName ? "guest-full-name-error" : undefined}
+                    className="w-full rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] p-3 text-white focus:border-[#D4AF37] focus:outline-none"
+                  />
+                  {contactErrors.fullName && (
+                    <p id="guest-full-name-error" role="alert" className="mt-1 text-xs text-red-300">
+                      {contactErrors.fullName}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="guest-email" className="mb-1 block text-sm text-gray-300">
+                    Email
+                  </label>
+                  <input
+                    id="guest-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    value={guestDetails.email}
+                    onChange={(event) => {
+                      setGuestDetails((prev) => ({ ...prev, email: event.target.value }));
+                      setContactErrors((prev) => ({ ...prev, email: "" }));
+                    }}
+                    aria-invalid={Boolean(contactErrors.email)}
+                    aria-describedby={contactErrors.email ? "guest-email-error" : undefined}
+                    className="w-full rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] p-3 text-white focus:border-[#D4AF37] focus:outline-none"
+                  />
+                  {contactErrors.email && (
+                    <p id="guest-email-error" role="alert" className="mt-1 text-xs text-red-300">
+                      {contactErrors.email}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="guest-phone" className="mb-1 block text-sm text-gray-300">
+                    Phone
+                  </label>
+                  <input
+                    id="guest-phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    required
+                    maxLength={32}
+                    value={guestDetails.phone}
+                    onChange={(event) => {
+                      setGuestDetails((prev) => ({ ...prev, phone: event.target.value }));
+                      setContactErrors((prev) => ({ ...prev, phone: "" }));
+                    }}
+                    aria-invalid={Boolean(contactErrors.phone)}
+                    aria-describedby={contactErrors.phone ? "guest-phone-error" : undefined}
+                    className="w-full rounded-lg border border-[#2a2a2a] bg-[#0f0f0f] p-3 text-white focus:border-[#D4AF37] focus:outline-none"
+                  />
+                  {contactErrors.phone && (
+                    <p id="guest-phone-error" role="alert" className="mt-1 text-xs text-red-300">
+                      {contactErrors.phone}
+                    </p>
+                  )}
+                </div>
+              </div>
             )}
           </div>
 
+          {isRegisteredCustomer && !bookingId && hasAvailableRewards && (
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-[#2a2a2a] bg-[#141414] p-4">
+              <div>
+                <h3 className="text-lg font-semibold text-[#D4AF37]">Rewards</h3>
+                <p className="text-sm text-gray-400">
+                  {selectedReward
+                    ? `Selected: ${selectedReward.title}`
+                    : "Apply an available free ride before confirming."}
+                </p>
+                {selectedReward && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRewardId(null)}
+                    className="mt-2 text-sm text-gray-300 underline"
+                  >
+                    Remove reward
+                  </button>
+                )}
+              </div>
+              <RewardsIcon
+                onSelectReward={(reward) => {
+                  setSelectedRewardId(reward._id);
+                  toast.success(`${reward.title} selected.`);
+                }}
+                selectedRewardId={selectedRewardId}
+              />
+            </div>
+          )}
+
           {/* Confirm Booking Button */}
           {!bookingReady && (
-            <button
-              type="button"
-              onClick={() => handleBookingConfirm()}
-              disabled={loading}
-              aria-busy={loading}
-              className="lc-button min-h-14 w-full rounded-sm disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {loading ? "Finalizing Payment..." : "Confirm Booking"}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => handleBookingConfirm()}
+                disabled={loading || restoringGuestBooking || bookingLoadError}
+                aria-busy={loading || restoringGuestBooking}
+                className="lc-button min-h-14 w-full rounded-sm disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {restoringGuestBooking
+                  ? "Restoring booking..."
+                  : loading
+                    ? "Creating booking..."
+                    : bookingLoadError
+                      ? "Booking needs attention"
+                      : "Confirm Booking"}
+              </button>
+              {restoringGuestBooking && (
+                <p role="status" className="text-center text-sm text-gray-400">
+                  Restoring secure access to your saved booking…
+                </p>
+              )}
+              {bookingLoadError && (
+                <div className="text-center text-sm text-gray-300">
+                  <p>
+                    {bookingId
+                      ? "Your booking was created, but checkout could not be prepared. Retry setup or open booking status."
+                      : "Your saved booking could not be restored into this checkout."}
+                  </p>
+                  {bookingId && (
+                    <button
+                      type="button"
+                      onClick={retryBookingSetup}
+                      disabled={loading}
+                      className="mt-2 block w-full text-[#D4AF37] underline disabled:opacity-60"
+                    >
+                      {loading ? "Retrying booking setup..." : "Retry booking setup"}
+                    </button>
+                  )}
+                  {isGuest && (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/guest-booking")}
+                      className="mt-2 block w-full text-[#D4AF37] underline"
+                    >
+                      Open guest booking status
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate("/reserve")}
+                    className="mt-2 block w-full text-gray-300 underline"
+                  >
+                    Start a new reservation
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {/* Payment Options */}
-          {bookingReady && (
+          {bookingReady && Number(finalQuote?.pricing?.totalFare) > 0 && (
             <div className="mt-6 space-y-4">
               <h3 className="text-lg font-semibold text-[#D4AF37]">
                 Choose Payment Method
@@ -582,16 +1089,18 @@ function FinalDetails() {
               <button
                 type="button"
                 onClick={handleStripePayment}
-                className="min-h-14 w-full rounded-sm border border-[#635BFF] bg-[#635BFF] px-5 py-4 font-semibold text-white transition hover:bg-[#5149e6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                disabled={startingPayment}
+                aria-busy={startingPayment}
+                className="min-h-14 w-full rounded-sm border border-[#635BFF] bg-[#635BFF] px-5 py-4 font-semibold text-white transition hover:bg-[#5149e6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-not-allowed disabled:opacity-60"
               >
-                Pay with Stripe
+                {startingPayment ? "Starting Stripe checkout..." : "Pay with Stripe"}
               </button>
               <div className="mt-8">
                 <PayPalButton
-                  amount={displayTotal}
                   bookingId={bookingId}
-                  token={authToken}
-                  onAuthExpired={resumeAfterExpiredAuth}
+                  token={isRegisteredCustomer ? authToken : guestAccess?.guestAccessToken}
+                  onAuthExpired={handleAuthExpired}
+                  onError={(message) => toast.error(message)}
                 />
               </div>
             </div>

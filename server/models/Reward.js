@@ -33,6 +33,8 @@ const rewardSchema = new mongoose.Schema(
 
     lockedAt: { type: Date, default: null },
 
+    usedAt: { type: Date, default: null },
+
     booking: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Booking",

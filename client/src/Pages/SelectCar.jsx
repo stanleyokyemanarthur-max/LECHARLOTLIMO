@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { API_ORIGIN } from "../config/api";
-import { motion, AnimatePresence, } from "framer-motion";
+import { motion as Motion, AnimatePresence } from "framer-motion";
 import { useSelector, useDispatch } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { setEstimate, setSelectedCar, setTripData } from "../slices/bookingSlice";
@@ -127,13 +127,15 @@ export default function SelectCar() {
       }));
 
       setReadyCarId(car._id);
-      if (loadBookingDraft()?.step === "final-details") {
+      const draft = loadBookingDraft();
+      if (draft?.step === "final-details") {
         dispatch(setSelectedCar(car));
         dispatch(setEstimate(estimate));
         saveBookingDraft({
           tripData,
           step: "final-details",
           selectedCarId: car._id,
+          bookingId: draft.bookingId,
           estimate,
         });
         navigate("/final-details", {
@@ -158,10 +160,13 @@ export default function SelectCar() {
 
   const proceedToBooking = (car, estimate) => {
     try {
+      const draft = loadBookingDraft();
       saveBookingDraft({
         tripData,
         step: "final-details",
         selectedCarId: car._id,
+        bookingId:
+          draft?.selectedCarId === car._id ? draft.bookingId : null,
         estimate,
       });
     } catch (draftError) {
@@ -214,7 +219,7 @@ export default function SelectCar() {
 
   return (
     <div className="min-h-screen bg-[#0B0B0B] mt-10 py-10 px-4 flex flex-col items-center">
-      <motion.div
+      <Motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="max-w-6xl w-full bg-[#121212] rounded-2xl p-8 shadow-[0_0_25px_rgba(212,175,55,0.2)]"
@@ -344,7 +349,7 @@ export default function SelectCar() {
                   )
                   : 0;
               return (
-                <motion.div
+                <Motion.div
                   key={car._id}
                   whileHover={{ scale: 1.03 }}
                   className={`bg-[#1E1E1E] rounded-xl overflow-hidden border flex flex-col transition ${isActive
@@ -388,7 +393,7 @@ export default function SelectCar() {
                         Personalized Chauffeur Quote
                       </p>
 
-                      <motion.button
+                      <Motion.button
                         layout
                         onClick={
                           readyCarId === car._id
@@ -401,7 +406,7 @@ export default function SelectCar() {
                         transition-all duration-300 hover:brightness-110 hover:scale-[1.02] disabled:opacity-70"
                       >
                         <AnimatePresence mode="wait">
-                          <motion.span
+                          <Motion.span
                             key={
                               isLoading
                                 ? "loading"
@@ -420,15 +425,15 @@ export default function SelectCar() {
                               : readyCarId === car._id
                                 ? "Confirm & Continue →"
                                 : "View Personalized Quote"}
-                          </motion.span>
+                          </Motion.span>
                         </AnimatePresence>
-                      </motion.button>
+                      </Motion.button>
                     </div>
 
                     {/* ESTIMATE */}
                     <AnimatePresence>
                       {estimate && isActive && (
-                        <motion.div
+                        <Motion.div
                           initial={{ opacity: 0, y: 15 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: 10 }}
@@ -492,16 +497,16 @@ export default function SelectCar() {
                               ${Number(estimate.totalPrice || 0).toFixed(2)}
                             </span>
                           </div>
-                        </motion.div>
+                        </Motion.div>
                       )}
                     </AnimatePresence>
                   </div>
-                </motion.div>
+                </Motion.div>
               );
             })}
           </div>
         )}
-      </motion.div>
+      </Motion.div>
     </div>
   );
 }

@@ -90,7 +90,7 @@ function RewardsDrawer({
                   <div
                     key={reward._id}
                     data-id={reward._id}
-                    onClick={() => !isQueued && onSelectReward(reward)}
+                    onClick={() => !isQueued && onSelectReward?.(reward)}
                     className={`
                       relative rounded-2xl p-5 cursor-pointer transition-all
                       border backdrop-blur

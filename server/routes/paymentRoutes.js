@@ -4,20 +4,28 @@ import {
   handleCancelledPayment,
   verifyPaymentStatus
 } from "../controllers/paymentController.js";
-import { protect, customerOnly } from "../middleware/authMiddleware.js";
+import {
+  customerOrGuest,
+  registeredCustomerOrGuest,
+} from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
 // 💳 Create Stripe checkout session
 router.post(
   "/create-checkout-session",
-  protect,
-  customerOnly,
+  customerOrGuest,
+  registeredCustomerOrGuest,
   createCheckoutSession,
 );
 
 // ❌ Handle cancelled or failed payment
 router.get("/cancel", handleCancelledPayment);
-router.get("/verify", verifyPaymentStatus);
+router.get(
+  "/verify",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  verifyPaymentStatus,
+);
 
 export default router;
