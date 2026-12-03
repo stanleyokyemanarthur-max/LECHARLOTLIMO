@@ -1,188 +1,242 @@
-// src/pages/admin/AdminUsers.jsx
-import { API_ORIGIN } from "../../config/api";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useSelector } from "react-redux";
+import { Search } from "lucide-react";
+
+import { API_ORIGIN } from "../../config/api";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminField,
+  AdminInput,
+  AdminPageHeader,
+  AdminTable,
+} from "./ui";
+import { clampPage, getPageCount } from "./bookingPagination";
+
+const PAGE_SIZE = 20;
+
+const formatDate = (value) =>
+  value ? new Date(value).toLocaleDateString() : "—";
+
+const roleVariant = (role) => {
+  if (role === "admin") return "gold";
+  if (role === "driver") return "info";
+  return "success";
+};
 
 export default function AdminUsers() {
+  const token = useSelector((state) => state.auth.token);
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filterRole, setFilterRole] = useState("all");
-  const [searchTerm, setSearchTerm] = useState("");
-  const { userInfo } = useSelector((state) => state.auth);
+  const [error, setError] = useState("");
+  const [role, setRole] = useState("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  const fetchUsers = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      setError("Admin session unavailable. Sign in again to continue.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    try {
+      const { data } = await axios.get(`${API_ORIGIN}/api/users`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setUsers(Array.isArray(data) ? data : []);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message || "Customer and driver records could not be loaded.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        const res = await axios.get(
-          `${API_ORIGIN}/api/users`,
-          {
-            headers: { Authorization: `Bearer ${userInfo?.token}` },
-          }
+    fetchUsers();
+  }, [fetchUsers]);
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return users.filter((user) => {
+      const matchesRole = role === "all" || user.role === role;
+      const matchesSearch =
+        !query ||
+        [user.name, user.email].some((value) =>
+          String(value || "").toLowerCase().includes(query),
         );
-        setUsers(res.data);
-      } catch (error) {
-        console.error("Error fetching users:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
+      return matchesRole && matchesSearch;
+    });
+  }, [users, role, search]);
 
-    if (userInfo?.token) fetchUsers();
-  }, [userInfo]);
+  useEffect(() => setPage(1), [role, search]);
 
-  if (loading)
-    return (
-      <div className="flex justify-center items-center min-h-screen text-[#D4AF37]">
-        Loading users...
-      </div>
-    );
+  const pageCount = getPageCount(filtered.length, PAGE_SIZE);
+  const currentPage = clampPage(page, pageCount);
+  const visibleUsers = filtered.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
 
-  const filteredUsers = users.filter((u) => {
-    const matchesRole = filterRole === "all" || u.role === filterRole;
-    const matchesSearch =
-      u.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email?.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesRole && matchesSearch;
-  });
+  useEffect(() => {
+    setPage((current) => clampPage(current, pageCount));
+  }, [pageCount]);
+
+  const columns = useMemo(
+    () => [
+      {
+        key: "name",
+        label: "Name",
+        render: (user) => (
+          <span className="font-medium text-[var(--admin-text)]">
+            {user.name || "—"}
+          </span>
+        ),
+      },
+      {
+        key: "email",
+        label: "Email",
+        render: (user) => (
+          <span className="break-all text-[var(--admin-text-muted)]">
+            {user.email || "—"}
+          </span>
+        ),
+      },
+      {
+        key: "role",
+        label: "Role",
+        render: (user) => (
+          <AdminBadge variant={roleVariant(user.role)} dot>
+            {user.role || "unknown"}
+          </AdminBadge>
+        ),
+      },
+      {
+        key: "status",
+        label: "Account",
+        render: (user) => (
+          <AdminBadge
+            variant={user.status === "blocked" ? "danger" : "success"}
+            dot
+          >
+            {user.status || "active"}
+          </AdminBadge>
+        ),
+      },
+      {
+        key: "birthday",
+        label: "Birthday",
+        hideOnMobile: true,
+        render: (user) => formatDate(user.birthday),
+      },
+      {
+        key: "createdAt",
+        label: "Joined",
+        render: (user) => (
+          <span className="whitespace-nowrap">{formatDate(user.createdAt)}</span>
+        ),
+      },
+    ],
+    [],
+  );
 
   return (
-    <div className="w-full">
-      <h1 className="text-2xl font-bold text-[#D4AF37] mb-6">
-        Manage Users
-      </h1>
+    <div className="mx-auto w-full max-w-[1500px]">
+      <AdminPageHeader
+        eyebrow="People"
+        title="Customers & drivers"
+        description="Review registered accounts and driver records. Account details are read-only in this workspace."
+        actions={
+          <AdminButton variant="secondary" onClick={fetchUsers} loading={loading}>
+            Refresh
+          </AdminButton>
+        }
+      />
 
-      {/* FILTERS */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-6 gap-3">
-        <div className="flex flex-wrap gap-2">
-          {["all", "admin", "customer", "driver"].map((role) => (
-            <button
-              key={role}
-              onClick={() => setFilterRole(role)}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition ${
-                filterRole === role
-                  ? "bg-[#D4AF37] text-black"
-                  : "bg-gray-800 text-gray-300 hover:bg-gray-700"
-              }`}
-            >
-              {role.charAt(0).toUpperCase() + role.slice(1)}
-            </button>
-          ))}
+      <AdminCard className="mb-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter users by role">
+            {[
+              ["all", "All accounts"],
+              ["customer", "Customers"],
+              ["driver", "Drivers"],
+              ["admin", "Admins"],
+            ].map(([value, label]) => (
+              <AdminButton
+                key={value}
+                variant={role === value ? "primary" : "secondary"}
+                size="sm"
+                aria-pressed={role === value}
+                onClick={() => setRole(value)}
+              >
+                {label}
+              </AdminButton>
+            ))}
+          </div>
+          <AdminField label="Search accounts">
+            <AdminInput
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Name or email…"
+              leadingIcon={<Search size={16} />}
+            />
+          </AdminField>
         </div>
+      </AdminCard>
 
-        <input
-          type="text"
-          placeholder="Search name or email..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="bg-gray-800 text-gray-200 border border-gray-600 rounded-md px-3 py-2 w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+      <AdminCard
+        title="Account directory"
+        description={`${filtered.length.toLocaleString()} matching account${filtered.length === 1 ? "" : "s"}.`}
+        flush
+      >
+        <AdminTable
+          caption="Customer, driver and administrator accounts"
+          columns={columns}
+          data={visibleUsers}
+          rowKey="_id"
+          loading={loading}
+          error={error || null}
+          onRetry={fetchUsers}
+          emptyTitle="No accounts match"
+          emptyDescription="Adjust the role filter or search to find other accounts."
         />
-      </div>
-
-      {/* ===================== */}
-      {/* 📱 MOBILE CARDS VIEW */}
-      {/* ===================== */}
-      <div className="grid gap-3 sm:hidden">
-        {filteredUsers.length > 0 ? (
-          filteredUsers.map((u) => (
-            <div
-              key={u._id}
-              className="bg-gray-900 border border-gray-700 rounded-lg p-4"
-            >
-              <div className="flex justify-between items-center mb-2">
-                <p className="font-semibold text-white">{u.name}</p>
-                <span
-                  className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                    u.role === "admin"
-                      ? "bg-purple-100 text-purple-700"
-                      : u.role === "driver"
-                      ? "bg-blue-100 text-blue-700"
-                      : "bg-green-100 text-green-700"
-                  }`}
-                >
-                  {u.role}
-                </span>
-              </div>
-
-              <p className="text-sm text-gray-300">{u.email}</p>
-              <p className="text-xs text-gray-400 mt-1">
-                Birthday:{" "}
-                {u.birthday
-                  ? new Date(u.birthday).toLocaleDateString()
-                  : "—"}
-              </p>
-              <p className="text-xs text-gray-400">
-                Joined: {new Date(u.createdAt).toLocaleDateString()}
-              </p>
+        {!error && filtered.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-[var(--admin-border)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="text-xs text-[var(--admin-text-muted)]">
+              Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+              {Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length}
+            </p>
+            <div className="flex gap-2">
+              <AdminButton
+                variant="secondary"
+                size="sm"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                Previous
+              </AdminButton>
+              <span className="inline-flex min-h-9 items-center px-2 text-xs text-[var(--admin-text-muted)]">
+                Page {currentPage} of {pageCount}
+              </span>
+              <AdminButton
+                variant="secondary"
+                size="sm"
+                disabled={currentPage >= pageCount}
+                onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+              >
+                Next
+              </AdminButton>
             </div>
-          ))
-        ) : (
-          <p className="text-center text-gray-400 italic">
-            No users found.
-          </p>
+          </div>
         )}
-      </div>
-
-      {/* ===================== */}
-      {/* 💻 DESKTOP TABLE VIEW */}
-      {/* ===================== */}
-      <div className="hidden sm:block overflow-x-auto">
-        <table className="min-w-full border border-gray-700 text-sm table-fixed">
-          <thead className="bg-[#D4AF37] text-black">
-            <tr>
-              <th className="px-4 py-2 w-1/5">Name</th>
-              <th className="px-4 py-2 w-1/5">Email</th>
-              <th className="px-4 py-2 w-1/5">Role</th>
-              <th className="px-4 py-2 w-1/5">Birthday</th>
-              <th className="px-4 py-2 w-1/5">Joined</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {filteredUsers.length > 0 ? (
-              filteredUsers.map((u) => (
-                <tr
-                  key={u._id}
-                  className="border-t border-gray-700 hover:bg-gray-800"
-                >
-                  <td className="px-4 py-2">{u.name}</td>
-                  <td className="px-4 py-2">{u.email}</td>
-                  <td className="px-4 py-2 capitalize">
-                    <span
-                      className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                        u.role === "admin"
-                          ? "bg-purple-100 text-purple-700"
-                          : u.role === "driver"
-                          ? "bg-blue-100 text-blue-700"
-                          : "bg-green-100 text-green-700"
-                      }`}
-                    >
-                      {u.role}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2">
-                    {u.birthday
-                      ? new Date(u.birthday).toLocaleDateString()
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-2">
-                    {new Date(u.createdAt).toLocaleDateString()}
-                  </td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td
-                  colSpan="5"
-                  className="text-center py-6 text-gray-400 italic"
-                >
-                  No users found.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      </AdminCard>
     </div>
   );
 }

@@ -1,7 +1,13 @@
 import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchUserFromToken } from "./slices/authSlice.js";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  useLocation,
+  Navigate,
+} from "react-router-dom";
 import "./App.css";
 import Nav from "./Components/Nav";
 import Index from "./Pages/Index";
@@ -74,16 +80,24 @@ function App() {
         }}
 
       >
-
-        <ScrollToTop />
         <Router>
-          <Nav />
-          <ToastContainer
-            position="top-right"
-            autoClose={5000}
-          />
+          <ScrollToTop />
+          <AppRoutes />
+        </Router>
+      </PayPalScriptProvider>
+    </>
+  );
+}
 
-          <Routes>
+function AppRoutes() {
+  const { pathname } = useLocation();
+  const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+
+  return (
+    <>
+      {!isAdminRoute && <Nav />}
+      <ToastContainer position="top-right" autoClose={5000} />
+      <Routes>
             {/* Public routes */}
 
 
@@ -156,6 +170,7 @@ function App() {
                 </ProtectedRoute>
               }
             >
+              <Route index element={<Navigate to="dashboard" replace />} />
               <Route path="dashboard" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDashboard /></ProtectedRoute>} />
               <Route path="design-system" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDesignSystem /></ProtectedRoute>} />
               <Route path="bookings" element={<ProtectedRoute allowedRoles={["admin"]}><AdminBookings /></ProtectedRoute>} />
@@ -177,10 +192,8 @@ function App() {
             >
               <Route path="dashboard" element={<DriverDashboard />} />
             </Route>
-          </Routes>
-          <Footer />
-        </Router >
-      </PayPalScriptProvider>
+      </Routes>
+      {!isAdminRoute && <Footer />}
     </>
   );
 }

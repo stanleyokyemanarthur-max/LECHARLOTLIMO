@@ -1,95 +1,218 @@
-import React, { useState } from "react";
-import { API_ORIGIN } from "../../config/api";
+import { useState } from "react";
 import axios from "axios";
-import { toast } from "react-toastify";
+import { useSelector } from "react-redux";
+
+import { API_ORIGIN } from "../../config/api";
+import {
+  AdminButton,
+  AdminCard,
+  AdminField,
+  AdminInput,
+  AdminModal,
+  AdminPageHeader,
+  AdminSelect,
+  AdminTextarea,
+} from "./ui";
 
 export default function AdminBroadcast() {
+  const token = useSelector((state) => state.auth.token);
   const [channel, setChannel] = useState("email");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState(null);
 
   const handleSend = async () => {
-    if (!message || (channel !== "sms" && !subject)) {
-      return toast.error("Please fill all required fields", { theme: "colored" });
-    }
-
+    setLoading(true);
+    setError("");
+    setResult(null);
     try {
-      setLoading(true);
-
-      await axios.post(
+      const { data } = await axios.post(
         `${API_ORIGIN}/api/admin/broadcast`,
-        { channel, subject, message },
-        { headers: { Authorization: `Bearer ${localStorage.getItem("token")}` } }
+        { channel, subject: subject.trim(), message: message.trim() },
+        { headers: { Authorization: `Bearer ${token}` } },
       );
-
-      toast.success("Message sent successfully!", { autoClose: 3000, theme: "colored" });
-
+      setResult(data);
       setSubject("");
       setMessage("");
       setChannel("email");
-    } catch (err) {
-      toast.error("Failed to send broadcast", { theme: "colored" });
-      console.error(err);
+      setConfirmOpen(false);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message ||
+          requestError.message ||
+          "The broadcast request failed.",
+      );
+      setConfirmOpen(false);
     } finally {
       setLoading(false);
     }
   };
 
+  const canSend =
+    Boolean(token) &&
+    Boolean(message.trim()) &&
+    (channel === "sms" || Boolean(subject.trim()));
+
   return (
-    <div className="min-h-screen flex flex-col items-center pt-12 px-4 lg:px-0" style={{ background: 'linear-gradient(145deg, #1A1A1A, #121212)' }}>
-      <h1 className="text-3xl font-extrabold text-[#D4AF37] mb-10 tracking-wide">Admin Broadcast</h1>
+    <div className="mx-auto w-full max-w-[1100px]">
+      <AdminPageHeader
+        eyebrow="Communications"
+        title="Broadcast"
+        description="Compose an email, SMS, or combined message using the existing broadcast service."
+      />
 
-      <div className="bg-gray-800 bg-opacity-90 w-full max-w-4xl rounded-3xl shadow-2xl p-10 space-y-7 border border-gray-700">
-        {/* Channel */}
-        <div className="flex flex-col">
-          <label className="text-sm text-gray-300 mb-2 font-medium">Select Channel</label>
-          <select
-            value={channel}
-            onChange={(e) => setChannel(e.target.value)}
-            className="bg-gray-700 border border-gray-600 rounded-lg p-3 text-white focus:outline-none focus:ring-2 focus:ring-[#D4AF37] transition"
-          >
-            <option value="email">Email</option>
-            <option value="sms">SMS</option>
-            <option value="both">Email & SMS</option>
-          </select>
-        </div>
-
-        {/* Subject */}
-        {channel !== "sms" && (
-          <div className="flex flex-col">
-            <label className="text-sm text-gray-300 mb-2 font-medium">Email Subject</label>
-            <input
-              type="text"
-              placeholder="Enter email subject"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              className="bg-gray-700 border border-gray-600 rounded-lg p-3 text-white focus:outline-none focus:ring-2 focus:ring-[#D4AF37] transition"
-            />
-          </div>
-        )}
-
-        {/* Message */}
-        <div className="flex flex-col">
-          <label className="text-sm text-gray-300 mb-2 font-medium">Message</label>
-          <textarea
-            rows={6}
-            placeholder="Type your message here..."
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            className="bg-gray-700 border border-gray-600 rounded-lg p-3 text-white focus:outline-none focus:ring-2 focus:ring-[#D4AF37] transition"
-          />
-        </div>
-
-        {/* Send Button */}
-        <button
-          onClick={handleSend}
-          disabled={loading}
-          className="w-full bg-[#D4AF37] hover:bg-[#d4af37] text-black font-bold py-3 rounded-2xl shadow-lg transform hover:scale-105 transition duration-200"
+      {error && (
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-[var(--admin-danger)] bg-[var(--admin-danger-soft)] p-3 text-sm text-[var(--admin-danger)]"
         >
-          {loading ? "Sending..." : "Send Message"}
-        </button>
-      </div>
+          {error}
+        </p>
+      )}
+      {result && (
+        <p
+          role="status"
+          className="mb-4 rounded-lg border border-[var(--admin-success)] bg-[var(--admin-success-soft)] p-3 text-sm text-[var(--admin-success)]"
+        >
+          Broadcast completed. The server reported {Number(result.emailSent) || 0} email
+          send(s) and {Number(result.smsSent) || 0} SMS send(s).
+        </p>
+      )}
+
+      <AdminCard
+        title="Compose message"
+        description="This administrative action broadcasts to the user contacts handled by the existing server endpoint."
+      >
+        <div className="space-y-5">
+          <AdminField label="Channel" required>
+            <AdminSelect
+              value={channel}
+              onChange={(event) => {
+                setChannel(event.target.value);
+                setResult(null);
+              }}
+            >
+              <option value="email">Email</option>
+              <option value="sms">SMS</option>
+              <option value="both">Email and SMS</option>
+            </AdminSelect>
+          </AdminField>
+
+          {channel !== "sms" && (
+            <AdminField label="Email subject" required>
+              <AdminInput
+                type="text"
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                placeholder="Enter an email subject"
+                maxLength={180}
+                required
+              />
+            </AdminField>
+          )}
+
+          <AdminField
+            label="Message"
+            hint={
+              channel === "sms"
+                ? "SMS messages may be subject to provider length and delivery limits."
+                : "This content is submitted to the existing broadcast service."
+            }
+            required
+          >
+            <AdminTextarea
+              rows={8}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder="Write a concise message for your customers…"
+              maxLength={5000}
+              required
+            />
+          </AdminField>
+
+          {!token && (
+            <p role="alert" className="text-sm text-[var(--admin-danger)]">
+              Admin session unavailable. Sign in again before sending.
+            </p>
+          )}
+
+          <div className="flex flex-col-reverse gap-3 border-t border-[var(--admin-border)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="max-w-xl text-xs leading-5 text-[var(--admin-text-muted)]">
+              Review the selected channel and message carefully. Sending may contact
+              multiple user records and cannot be undone.
+            </p>
+            <AdminButton
+              disabled={!canSend}
+              onClick={() => {
+                setError("");
+                setConfirmOpen(true);
+              }}
+            >
+              Review and send
+            </AdminButton>
+          </div>
+        </div>
+      </AdminCard>
+
+      <AdminModal
+        open={confirmOpen}
+        onClose={() => {
+          if (!loading) setConfirmOpen(false);
+        }}
+        title="Confirm broadcast"
+        description="Confirm the channel and message before submitting this broadcast request."
+        size="md"
+        closeOnOverlayClick={!loading}
+        footer={
+          <>
+            <AdminButton
+              variant="secondary"
+              disabled={loading}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Go back
+            </AdminButton>
+            <AdminButton
+              variant="primary"
+              loading={loading}
+              disabled={!token}
+              onClick={handleSend}
+            >
+              Send broadcast
+            </AdminButton>
+          </>
+        }
+      >
+        <dl className="space-y-4 text-sm">
+          <div>
+            <dt className="text-xs font-medium uppercase tracking-wide text-[var(--admin-text-subtle)]">
+              Channel
+            </dt>
+            <dd className="mt-1 text-[var(--admin-text)]">
+              {channel === "both" ? "Email and SMS" : channel}
+            </dd>
+          </div>
+          {channel !== "sms" && (
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-[var(--admin-text-subtle)]">
+                Email subject
+              </dt>
+              <dd className="mt-1 break-words text-[var(--admin-text)]">{subject}</dd>
+            </div>
+          )}
+          <div>
+            <dt className="text-xs font-medium uppercase tracking-wide text-[var(--admin-text-subtle)]">
+              Message
+            </dt>
+            <dd className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--admin-surface-muted)] p-3 text-[var(--admin-text)]">
+              {message}
+            </dd>
+          </div>
+        </dl>
+      </AdminModal>
     </div>
   );
 }

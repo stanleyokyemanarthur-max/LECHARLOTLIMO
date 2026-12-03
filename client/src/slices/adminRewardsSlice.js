@@ -67,10 +67,12 @@ const adminRewardsSlice = createSlice({
       // FETCH
       .addCase(fetchAdminRewards.pending, (state) => {
         state.status = "loading";
+        state.error = null;
       })
       .addCase(fetchAdminRewards.fulfilled, (state, action) => {
         state.status = "succeeded";
         state.items = action.payload; // already ensured to be array
+        state.error = null;
       })
       .addCase(fetchAdminRewards.rejected, (state, action) => {
         state.status = "failed";

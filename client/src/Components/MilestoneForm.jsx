@@ -1,168 +1,264 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
+import { useSelector } from "react-redux";
 
-export default function MilestoneForm({ onClose, onCreated }) {
-    const token = localStorage.getItem("token");
+import { API_ORIGIN } from "../config/api";
+import {
+  AdminButton,
+  AdminField,
+  AdminInput,
+  AdminModal,
+  AdminSelect,
+} from "../Pages/admin/ui";
 
-    // Form state
-    const [name, setName] = useState("");
-    const [triggerType, setTriggerType] = useState("RIDES");
-    const [threshold, setThreshold] = useState(1);
-    const [rewardTitle, setRewardTitle] = useState("");
-    const [rewardType, setRewardType] = useState("freeRide");
-    const [rewardDescription, setRewardDescription] = useState("");
-    const [rewardValue, setRewardValue] = useState(1);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
+const emptyValues = {
+  name: "",
+  triggerType: "RIDES",
+  threshold: 1,
+  rewardTitle: "",
+  rewardType: "freeRide",
+  rewardDescription: "",
+  rewardValue: 1,
+  isActive: true,
+};
 
-    // Submit handler
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setLoading(true);
-        setError("");
+const valuesFromMilestone = (milestone) =>
+  milestone
+    ? {
+        name: milestone.name || "",
+        triggerType: milestone.triggerType || "RIDES",
+        threshold: milestone.threshold ?? 1,
+        rewardTitle: milestone.rewardTemplate?.title || "",
+        rewardType: milestone.rewardTemplate?.type || "freeRide",
+        rewardDescription: milestone.rewardTemplate?.description || "",
+        rewardValue: milestone.rewardTemplate?.value ?? 1,
+        isActive: milestone.isActive !== false,
+      }
+    : { ...emptyValues };
 
-        try {
-            await axios.post(
-                "/api/admin/milestones",
-                {
-                    name,
-                    triggerType,
-                    threshold,
-                    rewardTemplate: {
-                        title: rewardTitle,
-                        type: rewardType,
-                        description: rewardDescription,
-                        value: rewardValue,
-                    },
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                }
-            );
+export default function MilestoneForm({ milestone, onClose, onSaved }) {
+  const token = useSelector((state) => state.auth.token);
+  const [values, setValues] = useState(() => valuesFromMilestone(milestone));
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const isEditing = Boolean(milestone?._id);
 
-            onCreated(); // refresh milestones
-            onClose(); // close modal
-        } catch (err) {
-            console.error(err);
-            setError(err.response?.data?.message || "Failed to create milestone");
-        } finally {
-            setLoading(false);
-        }
+  useEffect(() => {
+    setValues(valuesFromMilestone(milestone));
+    setError("");
+  }, [milestone]);
+
+  const update = (event) => {
+    const { name, value, type, checked } = event.target;
+    setValues((current) => ({
+      ...current,
+      [name]:
+        type === "checkbox"
+          ? checked
+          : type === "number"
+            ? Number(value)
+            : value,
+    }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (!token) {
+      setError("Admin session unavailable. Sign in again before saving.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+
+    const body = {
+      name: values.name.trim(),
+      triggerType: values.triggerType,
+      threshold: values.threshold,
+      rewardTemplate: {
+        title: values.rewardTitle.trim(),
+        type: values.rewardType,
+        description: values.rewardDescription.trim(),
+        value: values.rewardValue,
+      },
+      ...(isEditing ? { isActive: values.isActive } : {}),
     };
 
-    return (
-        <div className="fixed inset-0 mt-50 bg-black/50 flex items-center justify-center z-50">
-            <div className="bg-[#111111] p-8 rounded-2xl w-96 shadow-lg border border-gray-800">
-                <h2 className="text-2xl font-bold mb-4 text-[#D4AF37]">Create New Milestone</h2>
-                {error && <p className="text-red-500 mb-2">{error}</p>}
+    try {
+      const request = isEditing
+        ? axios.put(`${API_ORIGIN}/api/admin/milestones/${milestone._id}`, body, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+        : axios.post(`${API_ORIGIN}/api/admin/milestones`, body, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+      await request;
+      await onSaved?.();
+      onClose();
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.message ||
+          requestError.response?.data?.error ||
+          requestError.message ||
+          "Milestone could not be saved.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
-                <form onSubmit={handleSubmit} className="space-y-5">
-                    {/* Milestone Details */}
-                    <div>
-                        <label className="block text-sm font-semibold mb-1">Milestone Name</label>
-                        <input
-                            type="text"
-                            placeholder="E.g., First 5 Rides"
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                            required
-                        />
-                        <p className="text-xs text-gray-400 mt-1">The name of the milestone to display to users.</p>
-                    </div>
+  const close = () => {
+    if (!loading) onClose();
+  };
 
-                    {/* Trigger Section */}
-                    <div>
-                        <label className="block text-sm font-semibold mb-1">Milestone Trigger</label>
-                        <select
-                            value={triggerType}
-                            onChange={(e) => setTriggerType(e.target.value)}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                        >
-                            <option value="RIDES">Rides – after X rides</option>
-                            <option value="SPEND">Spend – after spending X amount</option>
-                            <option value="BIRTHDAY">Birthday – special birthday reward</option>
-                        </select>
-                        <p className="text-xs text-gray-400 mt-1">Select what action triggers this milestone.</p>
+  return (
+    <AdminModal
+      open
+      onClose={close}
+      title={isEditing ? "Edit milestone" : "Create milestone"}
+      description="Define the existing customer milestone trigger and reward template."
+      size="lg"
+      closeOnOverlayClick={!loading}
+      footer={
+        <>
+          <AdminButton variant="secondary" onClick={close} disabled={loading}>
+            Cancel
+          </AdminButton>
+          <AdminButton
+            type="submit"
+            form="milestone-form"
+            loading={loading}
+            disabled={!token}
+          >
+            {isEditing ? "Save changes" : "Create milestone"}
+          </AdminButton>
+        </>
+      }
+    >
+      <form id="milestone-form" onSubmit={handleSubmit} className="space-y-5">
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--admin-danger)] bg-[var(--admin-danger-soft)] p-3 text-sm text-[var(--admin-danger)]"
+          >
+            {error}
+          </p>
+        )}
 
-                        <label className="block text-sm font-semibold mb-1 mt-3">Threshold</label>
-                        <input
-                            type="number"
-                            placeholder="E.g., 5"
-                            value={threshold}
-                            onChange={(e) => setThreshold(Number(e.target.value))}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                            required
-                        />
-                        <p className="text-xs text-gray-400 mt-1">
-                            The number or amount required for the milestone to be achieved.
-                        </p>
-                    </div>
+        <AdminField label="Milestone name" required>
+          <AdminInput
+            name="name"
+            value={values.name}
+            onChange={update}
+            placeholder="For example, First 5 Rides"
+            maxLength={120}
+            required
+          />
+        </AdminField>
 
-                    {/* Reward Section */}
-                    <div>
-                        <h3 className="text-sm font-semibold mb-2">Reward Details</h3>
-
-                        <label className="block text-sm mb-1">Reward Title</label>
-                        <input
-                            type="text"
-                            placeholder="E.g., Free Ride, Discount Coupon"
-                            value={rewardTitle}
-                            onChange={(e) => setRewardTitle(e.target.value)}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                            required
-                        />
-
-                        <label className="block text-sm mb-1 mt-3">Reward Description</label>
-                        <input
-                            type="text"
-                            placeholder="Optional description for users"
-                            value={rewardDescription}
-                            onChange={(e) => setRewardDescription(e.target.value)}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                        />
-
-                        <label className="block text-sm mb-1 mt-3">Reward Value</label>
-                        <input
-                            type="number"
-                            placeholder="E.g., 1"
-                            value={rewardValue}
-                            onChange={(e) => setRewardValue(Number(e.target.value))}
-                            className="w-full p-3 rounded-lg bg-[#222222] border border-gray-700 focus:outline-none focus:border-[#D4AF37] text-white"
-                        />
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div className="flex justify-end gap-3 mt-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2 rounded-lg bg-gray-700 hover:bg-gray-600"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className="px-4 py-2 rounded-lg bg-[#D4AF37] text-black hover:bg-[#b5a004]"
-                        >
-                            {loading ? "Saving…" : "Create Milestone"}
-                        </button>
-                        <button
-                            onClick={() => {
-                                setSelectedMilestone(m);
-                                setShowForm(true);
-                            }}
-                            className="text-sm text-[#D4AF37] hover:underline"
-                        >
-                            Edit
-                        </button>
-
-                    </div>
-                </form>
-            </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <AdminField
+            label="Trigger"
+            required
+            hint={
+              values.triggerType === "BIRTHDAY"
+                ? "This legacy trigger is not accrued. Keep it unchanged or switch to Rides or Spend."
+                : "Birthday-based accrual is not supported."
+            }
+          >
+            <AdminSelect
+              name="triggerType"
+              value={values.triggerType}
+              onChange={update}
+              required
+            >
+              {values.triggerType === "BIRTHDAY" && (
+                <option value="BIRTHDAY" disabled>
+                  Birthday (legacy; unsupported)
+                </option>
+              )}
+              <option value="RIDES">Rides</option>
+              <option value="SPEND">Spend</option>
+            </AdminSelect>
+          </AdminField>
+          <AdminField
+            label={values.triggerType === "SPEND" ? "Spend threshold" : "Threshold"}
+            hint={values.triggerType === "SPEND" ? "Use the same currency convention as the existing milestone rules." : undefined}
+            required
+          >
+            <AdminInput
+              name="threshold"
+              type="number"
+              min="0"
+              step="any"
+              value={values.threshold}
+              onChange={update}
+              required
+            />
+          </AdminField>
         </div>
-    );
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <AdminField label="Reward title" required>
+            <AdminInput
+              name="rewardTitle"
+              value={values.rewardTitle}
+              onChange={update}
+              maxLength={120}
+              required
+            />
+          </AdminField>
+          <AdminField label="Reward type" required>
+            <AdminSelect
+              name="rewardType"
+              value={values.rewardType}
+              onChange={update}
+              required
+            >
+              <option value="freeRide">Free ride</option>
+              <option value="discount">Discount</option>
+            </AdminSelect>
+          </AdminField>
+        </div>
+
+        <AdminField label="Reward description">
+          <AdminInput
+            name="rewardDescription"
+            value={values.rewardDescription}
+            onChange={update}
+            placeholder="Optional description shown with the reward"
+            maxLength={240}
+          />
+        </AdminField>
+
+        <AdminField
+          label="Reward value"
+          hint={values.rewardType === "discount" ? "Enter the value expected by the existing discount workflow." : "Enter the value used by the existing reward workflow."}
+          required
+        >
+          <AdminInput
+            name="rewardValue"
+            type="number"
+            min="0"
+            step="any"
+            value={values.rewardValue}
+            onChange={update}
+            required
+          />
+        </AdminField>
+
+        {isEditing && (
+          <label className="flex min-h-11 items-center gap-3 text-sm text-[var(--admin-text)]">
+            <input
+              name="isActive"
+              type="checkbox"
+              checked={values.isActive}
+              onChange={update}
+              className="h-4 w-4 accent-[var(--admin-gold)]"
+            />
+            Milestone is active
+          </label>
+        )}
+      </form>
+    </AdminModal>
+  );
 }

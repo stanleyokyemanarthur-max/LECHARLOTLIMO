@@ -7,6 +7,9 @@ const fleetAvailabilityLockSchema = new mongoose.Schema(
       required: true,
       unique: true,
     },
+    lockVersion: {
+      type: Number,
+    },
   },
   { timestamps: true }
 );

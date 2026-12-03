@@ -1,15 +1,44 @@
 import Car from "../models/Car.js";
-import { getFleetUsageForInterval } from "../services/bookingAvailability.js";
+import mongoose from "mongoose";
+import {
+  getFleetUsageForInterval,
+  lockFleetAvailabilityKeys,
+  runWithTransactionRetry,
+} from "../services/bookingAvailability.js";
 
 // ✅ Allowed fields for updates
-const CAR_UPDATE_FIELDS = ["name", "type", "seats", "transmission", "fuel", "speed", "perMileRate", "rateMultiplier", "totalUnits", "description", "status"];
+const CAR_UPDATE_FIELDS = [
+  "name",
+  "type",
+  "seats",
+  "transmission",
+  "fuel",
+  "speed",
+  "perMileRate",
+  "rateMultiplier",
+  "totalUnits",
+  "description",
+  "status",
+  "fleetKey",
+];
 
 export const createCar = async (req, res) => {
   console.log("Incoming fleetKey:", req.body.fleetKey);
   try {
-    const { name, type, seats, transmission, fuel, speed, perMileRate, totalUnits } = req.body;
+    const {
+      name,
+      type,
+      seats,
+      transmission,
+      fuel,
+      speed,
+      perMileRate,
+      totalUnits,
+      status,
+      fleetKey,
+    } = req.body;
 
-    if (!name || !type || !perMileRate || !req.body.fleetKey) {
+    if (!name || !type || !perMileRate || !fleetKey) {
       return res.status(400).json({ message: "Name, type, perMileRate, and fleetKey are required" });
     }
 
@@ -24,7 +53,8 @@ export const createCar = async (req, res) => {
       rateMultiplier: Number(req.body.rateMultiplier ?? 1),
 
       totalUnits: Number(req.body.totalUnits ?? 1),
-      fleetKey: req.body.fleetKey,   // 🔥 REQUIRED for fleet system
+      fleetKey,
+      status: status || "available",
 
       image: req.file?.path,
     });
@@ -59,22 +89,49 @@ export const getCar = async (req, res) => {
 };
 
 export const updateCar = async (req, res) => {
+  let session;
   try {
-    const car = await Car.findById(req.params.id);
-    if (!car) return res.status(404).json({ message: "Car not found" });
+    const candidateCar = await Car.findById(req.params.id);
+    if (!candidateCar) return res.status(404).json({ message: "Car not found" });
+    const requestedFleetKey =
+      req.body.fleetKey === undefined
+        ? candidateCar.fleetKey
+        : req.body.fleetKey;
+    const fleetKeys = [candidateCar.fleetKey, requestedFleetKey];
+    let updatedCar;
 
-    // Only update allowed fields
-    CAR_UPDATE_FIELDS.forEach(field => {
-      if (req.body[field] !== undefined) car[field] = req.body[field];
+    session = await mongoose.startSession();
+    await runWithTransactionRetry(session, async () => {
+      await lockFleetAvailabilityKeys(fleetKeys, session);
+
+      const car = await Car.findById(req.params.id).session(session);
+      if (!car) {
+        throw Object.assign(new Error("Car not found"), { statusCode: 404 });
+      }
+      if (car.fleetKey !== candidateCar.fleetKey) {
+        throw Object.assign(
+          new Error("Vehicle fleet changed while updating. Refresh and retry."),
+          { statusCode: 409 },
+        );
+      }
+
+      CAR_UPDATE_FIELDS.forEach((field) => {
+        if (req.body[field] !== undefined) car[field] = req.body[field];
+      });
+
+      if (req.file) car.image = req.file.path;
+      updatedCar = await car.save({ session });
     });
-
-    if (req.file) car.image = req.file.path;
-
-    const updatedCar = await car.save();
     res.json(updatedCar);
   } catch (err) {
     console.error("Update car error:", err);
-    res.status(500).json({ message: "Error updating car", error: err.message });
+    const statusCode = err.statusCode || 500;
+    res.status(statusCode).json({
+      message: statusCode === 500 ? "Error updating car" : err.message,
+      error: err.message,
+    });
+  } finally {
+    if (session) await session.endSession();
   }
 };
 
@@ -112,29 +169,21 @@ export const getFleetAvailability = async (req, res) => {
       getFleetUsageForInterval({ start, end }),
     ]);
 
+    const result = cars
+      .filter((car) => car.status !== "unavailable")
+      .map((car) => {
+        const used = fleetUsage.get(car.fleetKey) || 0;
+        const availableUnits = Math.max(0, Number(car.totalUnits) - used);
 
-
-
-
-
-    const result = cars.map((car) => {
-      const used = fleetUsage.get(car.fleetKey) || 0;
-      const availableUnits = Math.max(0, Number(car.totalUnits) - used);
-
-
-
-
-
-      return {
-        ...car,
-        usedUnits: used,
-        availableUnits,
-        isSoldOut: availableUnits === 0,
-      };
-    });
+        return {
+          ...car,
+          usedUnits: used,
+          availableUnits,
+          isSoldOut: availableUnits === 0,
+        };
+      });
 
     return res.json(result);
-
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }

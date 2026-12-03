@@ -97,6 +97,7 @@ export const lockFleetAvailability = async (fleetKey, session) => {
       { fleetKey },
       {
         $setOnInsert: { fleetKey },
+        $inc: { lockVersion: 1 },
       },
       { upsert: true, new: true, session }
     );
@@ -107,6 +108,13 @@ export const lockFleetAvailability = async (fleetKey, session) => {
       });
     }
     throw error;
+  }
+};
+
+export const lockFleetAvailabilityKeys = async (fleetKeys, session) => {
+  const keys = [...new Set(fleetKeys.filter(Boolean))].sort();
+  for (const fleetKey of keys) {
+    await lockFleetAvailability(fleetKey, session);
   }
 };
 

@@ -1012,9 +1012,11 @@ test("guest creation returns one plaintext capability and persists only its hash
   };
   mongoose.startSession = async () => session;
   FleetAvailabilityLock.findOneAndUpdate = async () => ({ fleetKey: carData.fleetKey });
-  Car.findById = async (id) => {
+  Car.findById = (id) => {
     calls.carIds.push(id);
-    return carData;
+    const query = Promise.resolve(carData);
+    query.session = () => Promise.resolve(carData);
+    return query;
   };
   Booking.findOne = async (filter) => {
     calls.duplicateFilters.push(filter);
@@ -1084,7 +1086,7 @@ test("guest creation returns one plaintext capability and persists only its hash
     assert.equal(Object.hasOwn(response.body.booking, "guestTokenHash"), false);
     assert.equal(Object.hasOwn(response.body.booking, "guestAccessExpiresAt"), false);
     assert.equal(Object.hasOwn(response.body.booking, "guestAccessRevokedAt"), false);
-    assert.deepEqual(calls.carIds, [payload.car]);
+    assert.deepEqual(calls.carIds, [payload.car, payload.car]);
     assert.equal(calls.duplicateFilters.length, 1);
     assert.equal(calls.duplicateFilters[0].user, null);
     assert.equal(calls.duplicateFilters[0]["guestDetails.email"], expectedContact.email);

@@ -4,7 +4,7 @@
 
 This design system is exclusive to the `/admin` route tree. Every token and component class is namespaced with `admin-` and every theme override is scoped beneath `.admin-app`. Public pages must not import or reuse these styles.
 
-Phase 2 establishes the foundation only. Existing admin business pages are not redesigned in this phase.
+The Phase 2 foundation is applied to the admin shell and current business pages. Existing API contracts and authorization remain the source of truth for management operations.
 
 ## Design language
 
@@ -142,6 +142,16 @@ The shared table converts to cards below 768 px. Page headers stack, modal foote
 ```
 
 The route is protected by the existing admin route guard and does not call business APIs. It demonstrates themes, tokens, typography, buttons, badges, fields, tables, dropdowns, modals, skeletons, empty states, and error states.
+
+## Phase 3 operational pages
+
+The admin route tree has its own responsive sidebar and header; public navigation and footer are not rendered on `/admin` routes. The shell links only to existing routes.
+
+Current pages use the shared components for responsive tables, searchable/filterable records, client-side pagination where practical, request loading/errors, forms, and confirmation dialogs. The existing bookings endpoint remains capped at 100 records; no server pagination or management API changes were introduced.
+
+The dashboard uses `/api/admin/stats`. Collected revenue includes bookings whose server-side `paymentStatus` is `paid` and whose booking status is not `cancelled`. Outstanding payments include positive booking totals in `awaiting_payment`, `processing`, or `failed`, excluding `cancelled` and `expired` bookings. The legacy `totalRevenue` response property remains an alias of collected revenue.
+
+Milestone editing uses the existing authenticated `PUT /api/admin/milestones/:id` endpoint, with activation managed through its existing toggle endpoint. Broadcast uses the existing email/SMS/both endpoint and displays the send counts returned by the server; no delivery guarantees are added by the UI.
 
 ## Verification commands
 

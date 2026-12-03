@@ -135,6 +135,7 @@ html[data-admin-theme="light"] .admin-app {
 }
 
 .admin-shell {
+  display: flex;
   min-height: 100vh;
   background: var(--admin-bg);
   color: var(--admin-text);
@@ -143,6 +144,211 @@ html[data-admin-theme="light"] .admin-app {
 .admin-shell__sidebar {
   background: var(--admin-surface);
   border-color: var(--admin-border) !important;
+}
+
+.admin-shell__sidebar--desktop {
+  width: 17rem;
+}
+
+.admin-shell--collapsed .admin-shell__sidebar--desktop {
+  width: 5.25rem;
+}
+
+.admin-shell__sidebar-brand {
+  min-height: 4.5rem;
+  border-color: var(--admin-border);
+}
+
+.admin-shell__eyebrow {
+  color: var(--admin-text-subtle);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.admin-shell__brand {
+  color: var(--admin-gold);
+  font-family: var(--admin-font-display);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.admin-shell__navigation {
+  scrollbar-color: var(--admin-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.admin-shell__nav-group {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.admin-shell__nav-heading {
+  padding: 0.5rem 0.875rem 0.25rem;
+  color: var(--admin-text-subtle);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.admin-shell__nav-item {
+  display: flex;
+  min-height: 2.75rem;
+  width: 100%;
+  align-items: center;
+  gap: var(--admin-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--admin-radius-md);
+  padding: 0.625rem 0.75rem;
+  color: var(--admin-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+  transition:
+    background-color var(--admin-transition-fast),
+    border-color var(--admin-transition-fast),
+    color var(--admin-transition-fast);
+}
+
+.admin-shell__nav-item:hover {
+  background: var(--admin-surface-hover);
+  color: var(--admin-text);
+}
+
+.admin-shell__nav-item.is-active,
+.admin-shell__nav-item[aria-current="page"] {
+  border-color: var(--admin-gold-border);
+  background: var(--admin-gold-soft);
+  color: var(--admin-gold-strong);
+}
+
+.admin-shell__nav-item > svg {
+  flex: 0 0 auto;
+  color: var(--admin-gold);
+}
+
+.admin-shell--collapsed .admin-shell__sidebar--desktop .admin-shell__sidebar-brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.admin-shell--collapsed .admin-shell__sidebar--desktop .admin-shell__navigation {
+  overflow-x: hidden;
+}
+
+.admin-shell--collapsed .admin-shell__sidebar--desktop .admin-shell__nav-heading,
+.admin-shell--collapsed .admin-shell__sidebar--desktop .admin-shell__nav-label {
+  display: none;
+}
+
+.admin-shell--collapsed .admin-shell__sidebar--desktop .admin-shell__nav-item {
+  justify-content: center;
+  padding-inline: 0.5rem;
+}
+
+.admin-shell__sidebar-footer {
+  border-color: var(--admin-border);
+}
+
+.admin-shell__header {
+  background: color-mix(in srgb, var(--admin-surface) 94%, transparent);
+  border-color: var(--admin-border) !important;
+  backdrop-filter: blur(16px);
+}
+
+.admin-shell__main {
+  min-height: 100vh;
+}
+
+.admin-shell__content {
+  overflow-wrap: anywhere;
+}
+
+.admin-app .admin-kpi-value {
+  color: var(--admin-text);
+  font-family: var(--admin-font-display);
+  font-size: clamp(1.7rem, 3vw, 2.25rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+
+.admin-app .admin-dashboard__metric-icon {
+  display: inline-flex;
+  width: 2.625rem;
+  height: 2.625rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface-muted);
+  color: var(--admin-text-muted);
+}
+
+.admin-app .admin-dashboard__metric-icon--gold {
+  border-color: var(--admin-gold-border);
+  background: var(--admin-gold-soft);
+  color: var(--admin-gold-strong);
+}
+
+.admin-app .admin-dashboard__metric-icon--success {
+  border-color: color-mix(in srgb, var(--admin-success) 30%, transparent);
+  background: var(--admin-success-soft);
+  color: var(--admin-success);
+}
+
+.admin-app .admin-dashboard__metric-icon--warning {
+  border-color: color-mix(in srgb, var(--admin-warning) 30%, transparent);
+  background: var(--admin-warning-soft);
+  color: var(--admin-warning);
+}
+
+.admin-app .admin-dashboard__metric-icon--info {
+  border-color: color-mix(in srgb, var(--admin-info) 30%, transparent);
+  background: var(--admin-info-soft);
+  color: var(--admin-info);
+}
+
+.admin-app .admin-dashboard__chart {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.admin-app .admin-chart-grid line {
+  stroke: var(--admin-border);
+  stroke-dasharray: 3 5;
+}
+
+.admin-app .admin-chart-label {
+  fill: var(--admin-text-muted);
+  font-family: var(--admin-font-sans);
+  font-size: 11px;
+}
+
+.admin-app .admin-chart-line {
+  fill: none;
+  stroke: var(--admin-gold);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.admin-app .admin-chart-area {
+  fill: var(--admin-gold-soft);
+}
+
+.admin-app .admin-chart-point {
+  fill: var(--admin-surface);
+  stroke: var(--admin-gold);
+  stroke-width: 2;
 }
 
 .admin-shell__brand {
@@ -732,6 +938,7 @@ html[data-admin-theme="light"] .admin-button--primary {
 
 .admin-modal {
   position: fixed;
+  inset: 0;
   z-index: 100;
   display: flex;
   align-items: center;

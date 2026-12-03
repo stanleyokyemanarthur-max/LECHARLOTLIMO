@@ -2,6 +2,9 @@ import Milestone from "../models/Milestone.js";
 import Reward from "../models/Reward.js";
 
 const rewardTypes = Reward.schema.path("type").enumValues;
+const supportedTriggerTypes = ["RIDES", "SPEND"];
+const unsupportedTriggerMessage =
+  "Birthday milestones are not supported. Choose Rides or Spend.";
 
 /**
  * GET /admin/milestones
@@ -36,6 +39,10 @@ export const createMilestone = async (req, res) => {
       return res.status(400).json({
         message: "A valid reward title and type are required",
       });
+    }
+
+    if (!supportedTriggerTypes.includes(triggerType)) {
+      return res.status(400).json({ message: unsupportedTriggerMessage });
     }
 
     const milestone = await Milestone.create({
@@ -74,6 +81,14 @@ export const updateMilestone = async (req, res) => {
     rewardTemplate,
     isActive,
   } = req.body;
+
+  if (
+    triggerType !== undefined &&
+    !supportedTriggerTypes.includes(triggerType) &&
+    triggerType !== milestone.triggerType
+  ) {
+    return res.status(400).json({ message: unsupportedTriggerMessage });
+  }
 
   milestone.name = name ?? milestone.name;
   milestone.triggerType = triggerType ?? milestone.triggerType;

@@ -1,550 +1,522 @@
-// src/pages/admin/AdminBookings.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useSelector } from "react-redux";
+import { Search } from "lucide-react";
+
 import { API_ORIGIN } from "../../config/api";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminField,
+  AdminInput,
+  AdminPageHeader,
+  AdminSelect,
+  AdminTable,
+} from "./ui";
+import { clampPage, getPageCount } from "./bookingPagination";
 
-const API_BASE = API_ORIGIN;
+const PAGE_SIZE = 15;
+const FILTERS = [
+  { key: "paid_pending", label: "Paid pending" },
+  { key: "unpaid_pending", label: "Unpaid pending" },
+  { key: "all", label: "All bookings" },
+  { key: "pending", label: "Pending" },
+  { key: "confirmed", label: "Confirmed" },
+  { key: "enroute", label: "En route" },
+  { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
+];
 
-const getBookingContact = (booking) => ({
-  name: booking.user?.name || booking.guestDetails?.fullName || "—",
+const contactFor = (booking) => ({
+  name: booking.user?.name || booking.guestDetails?.fullName || "Guest",
   email: booking.user?.email || booking.guestDetails?.email || "—",
   phone: booking.user?.phone || booking.guestDetails?.phone || "—",
 });
 
-export default function AdminBookings() {
-  const [bookings, setBookings] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [drivers, setDrivers] = useState([])
+const money = (value) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(Number(value) || 0);
 
-  // all | paid_pending | unpaid_pending | pending | confirmed | enroute | completed | cancelled
-  const [filter, setFilter] = useState("paid_pending");
+const formatDate = (value) =>
+  value
+    ? new Date(value).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
 
-  const { token } = useSelector((state) => state.auth);
-
-  useEffect(() => {
-    const fetchBookings = async () => {
-      try {
-        const res = await axios.get(`${API_BASE}/api/bookings`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setBookings(res.data || []);
-      } catch (error) {
-        console.error("Error fetching bookings:", error.response?.data?.error || error.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (token) fetchBookings();
-  }, [token]);
-
-  useEffect(() => {
-    const fetchDrivers = async () => {
-      try {
-        const res = await axios.get(`${API_BASE}/api/users/drivers`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        setDrivers(res.data || []);
-      } catch (e) {
-        console.error("Error fetching drivers:", e.response?.data?.error || e.message);
-      }
-    };
-
-    if (token) fetchDrivers();
-  }, [token]);
-
-  const handleStatusChange = async (id, newStatus) => {
-    try {
-      const res = await axios.put(
-        `${API_BASE}/api/bookings/${id}/status`,
-        { status: newStatus },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      const updated = res?.data;
-      setBookings((prev) =>
-        prev.map((b) => (b._id === id ? (updated?._id ? updated : { ...b, status: newStatus }) : b))
-      );
-    } catch (error) {
-      const msg = error?.response?.data?.error || error?.response?.data?.message || error.message;
-      alert(msg);
-      console.error("Error updating status:", error.response?.data?.error || error.message);
-    }
-  };
-
-  const filteredBookings = useMemo(() => {
-    if (filter === "all") return bookings;
-
-    if (filter === "paid_pending") {
-      return bookings.filter((b) => b.status === "pending" && b.paymentStatus === "paid");
-    }
-
-    if (filter === "unpaid_pending") {
-      return bookings.filter((b) => b.status === "pending" && b.paymentStatus !== "paid");
-    }
-
-    return bookings.filter((b) => b.status === filter);
-  }, [bookings, filter]);
-
-  const formatMoney = (n) => Number(n || 0).toFixed(2);
-
-  const formatDateTime = (d) => {
-    if (!d) return "—";
-    try {
-      return new Date(d).toLocaleString();
-    } catch {
-      return "—";
-    }
-  };
-
-  const paymentBadge = (paymentStatus) => {
-    switch (paymentStatus) {
-      case "paid":
-        return "bg-green-100 text-green-800";
-      case "pending":
-        return "bg-yellow-100 text-yellow-800";
-      case "cancelled":
-        return "bg-red-100 text-red-800";
-      case "refunded":
-        return "bg-purple-100 text-purple-800";
-      default:
-        return "bg-gray-100 text-gray-800";
-    }
-  };
-
-  const statusPill = (status) => {
-    switch (status) {
-      case "pending":
-        return "bg-[#D4AF37] text-[#503c08]";
-      case "cancelled":
-        return "bg-red-100 text-red-700";
-      case "enroute":
-        return "bg-blue-100 text-blue-700";
-      case "confirmed":
-      case "completed":
-        return "bg-green-100 text-green-700";
-      default:
-        return "bg-gray-100 text-gray-700";
-    }
-  };
-
-  const freeBadge = (b) => {
-  switch (b.freeReason) {
-    case "reward":
-      return "FREE (Reward)";
-    case "admin":
-      return "FREE (Admin)";
-    case "free":
-      return "FREE";
-    default:
-      return null;
+const paymentVariant = (status) => {
+  if (status === "paid") return "success";
+  if (["awaiting_payment", "processing", "failed", "quoted"].includes(status)) {
+    return "warning";
   }
+  if (["cancelled", "refunded", "expired"].includes(status)) return "danger";
+  return "neutral";
 };
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-screen text-[#D4AF37]">
-        Loading bookings...
-      </div>
+const bookingVariant = (status) => {
+  if (["confirmed", "completed"].includes(status)) return "success";
+  if (["pending"].includes(status)) return "warning";
+  if (["cancelled", "expired"].includes(status)) return "danger";
+  if (status === "enroute") return "info";
+  return "neutral";
+};
+
+const titleCase = (value) =>
+  String(value || "unknown")
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+export default function AdminBookings() {
+  const token = useSelector((state) => state.auth.token);
+  const [bookings, setBookings] = useState([]);
+  const [drivers, setDrivers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [driversError, setDriversError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [filter, setFilter] = useState("paid_pending");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState({ key: "pickupDate", direction: "asc" });
+  const [updating, setUpdating] = useState({});
+
+  const fetchBookings = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      setLoadError("Admin session unavailable. Sign in again to continue.");
+      return;
+    }
+
+    setLoading(true);
+    setLoadError("");
+    try {
+      const { data } = await axios.get(`${API_ORIGIN}/api/bookings`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setBookings(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setLoadError(
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          "Bookings could not be loaded.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  const fetchDrivers = useCallback(async () => {
+    if (!token) return;
+    setDriversError("");
+    try {
+      const { data } = await axios.get(`${API_ORIGIN}/api/users/drivers`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setDrivers(Array.isArray(data) ? data : []);
+    } catch (error) {
+      setDriversError(
+        error.response?.data?.message || "Driver list could not be loaded.",
+      );
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchBookings();
+    fetchDrivers();
+  }, [fetchBookings, fetchDrivers]);
+
+  const filteredBookings = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const matchesFilter = (booking) => {
+      if (filter === "all") return true;
+      if (filter === "paid_pending") {
+        return booking.status === "pending" && booking.paymentStatus === "paid";
+      }
+      if (filter === "unpaid_pending") {
+        return booking.status === "pending" && booking.paymentStatus !== "paid";
+      }
+      return booking.status === filter;
+    };
+
+    const matchesSearch = (booking) => {
+      if (!query) return true;
+      const contact = contactFor(booking);
+      return [
+        booking._id,
+        booking.car?.name,
+        booking.carSnapshot?.name,
+        booking.pickupLocation,
+        booking.dropoffLocation,
+        contact.name,
+        contact.email,
+        contact.phone,
+        booking.driver?.name,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query));
+    };
+
+    const result = bookings.filter(
+      (booking) => matchesFilter(booking) && matchesSearch(booking),
     );
-  }
+    result.sort((first, second) => {
+      const firstValue =
+        sort.key === "customer"
+          ? contactFor(first).name
+          : first[sort.key] || "";
+      const secondValue =
+        sort.key === "customer"
+          ? contactFor(second).name
+          : second[sort.key] || "";
+      const comparison =
+        sort.key === "pickupDate"
+          ? new Date(firstValue).getTime() - new Date(secondValue).getTime()
+          : String(firstValue).localeCompare(String(secondValue));
+      return sort.direction === "asc" ? comparison : -comparison;
+    });
+    return result;
+  }, [bookings, filter, search, sort]);
 
-  return (
-    <div className="w-full">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#D4AF37]">Manage Bookings</h1>
-          <p className="text-sm text-gray-400 mt-1">
-            Focus queue: <span className="text-gray-200">Paid Pending</span> (payment received, awaiting confirmation)
-          </p>
-        </div>
-      </div>
+  const pageCount = getPageCount(filteredBookings.length, PAGE_SIZE);
+  const currentPage = clampPage(page, pageCount);
 
-      {/* Filter Bar */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {[
-          { key: "paid_pending", label: "Paid Pending" },
-          { key: "unpaid_pending", label: "Unpaid Pending" },
-          { key: "all", label: "All" },
-          { key: "pending", label: "Pending" },
-          { key: "confirmed", label: "Confirmed" },
-          { key: "enroute", label: "En Route" },
-          { key: "completed", label: "Completed" },
-          { key: "cancelled", label: "Cancelled" },
-        ].map((f) => (
-          <button
-            key={f.key}
-            onClick={() => setFilter(f.key)}
-            className={`px-3 py-1 rounded-md text-sm font-medium transition-colors duration-200 ${filter === f.key ? "bg-[#D4AF37] text-black" : "bg-gray-800 text-gray-300 hover:bg-gray-700"
-              }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [page, currentPage]);
 
-      <div className="hidden lg:block overflow-x-auto rounded-lg border border-gray-700">
-        <table className="min-w-full text-sm">
-          <thead className="bg-[#D4AF37] text-black">
-            <tr>
-              <th className="px-4 py-3 text-left">Car</th>
-              <th className="px-4 py-3 text-left">Customer</th>
-              <th className="px-4 py-3 text-left">Contact</th>
-              <th className="px-4 py-3 text-left">Pickup</th>
-              <th className="px-4 py-3 text-left">Dropoff</th>
-              <th className="px-4 py-3 text-left">Pickup time</th>
-              <th className="px-4 py-3 text-left">Total</th>
-              <th className="px-4 py-3 text-left">Payment</th>
-              <th className="px-4 py-3 text-left">Status</th>
-              <th className="px-4 py-3 text-left">Driver</th>
-              <th className="px-4 py-3 text-left">Action</th>
-            </tr>
-          </thead>
+  useEffect(() => {
+    setPage(1);
+  }, [filter, search]);
 
-          <tbody className="bg-transparent">
-            {filteredBookings.length > 0 ? (
-              filteredBookings.map((b) => {
-                const paymentStatus = b.paymentStatus || "pending";
-                const isPaid = paymentStatus === "paid";
-                const isFree = !!b.freeReason;
-                const canProgress = isPaid || isFree;
-                const contact = getBookingContact(b);
+  const visibleBookings = filteredBookings.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
 
-                const freeLabel = freeBadge(b);
+  const updateBooking = async (booking, action, request) => {
+    setActionError("");
+    setUpdating((current) => ({ ...current, [booking._id]: action }));
+    try {
+      const { data } = await request();
+      const updated = data?._id ? data : data?.booking;
+      if (updated?._id) {
+        setBookings((current) =>
+          current.map((item) => (item._id === booking._id ? updated : item)),
+        );
+      } else {
+        await fetchBookings();
+      }
+    } catch (error) {
+      setActionError(
+        error.response?.data?.error ||
+          error.response?.data?.message ||
+          error.message ||
+          "The booking could not be updated.",
+      );
+    } finally {
+      setUpdating((current) => {
+        const next = { ...current };
+        delete next[booking._id];
+        return next;
+      });
+    }
+  };
 
-                return (
-                  <tr key={b._id} className="border-t border-gray-700 hover:bg-gray-800/60">
-                    <td className="px-4 py-3 text-gray-100">
-                      {b.car?.name || b.carSnapshot?.name || "—"}
-                      <div className="text-xs text-gray-400">{b.carSnapshot?.category || ""}</div>
-                    </td>
+  const changeStatus = (booking, status) =>
+    updateBooking(booking, "status", () =>
+      axios.put(
+        `${API_ORIGIN}/api/bookings/${booking._id}/status`,
+        { status },
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
+    );
 
-                    <td className="px-4 py-3 text-gray-100">
-                      {contact.name}
-                      <div className="text-xs text-gray-400">{contact.email}</div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-100">
-                      {contact.phone}
-                      <div className="text-xs text-gray-400">{contact.email}</div>
-                    </td>
+  const changeDriver = (booking, driverId) =>
+    updateBooking(booking, "driver", () =>
+      axios.put(
+        `${API_ORIGIN}/api/bookings/${booking._id}/assign-driver`,
+        { driverId: driverId || null },
+        { headers: { Authorization: `Bearer ${token}` } },
+      ),
+    );
 
-                    <td className="px-4 py-3 text-gray-200">{b.pickupLocation}</td>
-                    <td className="px-4 py-3 text-gray-200">{b.dropoffLocation}</td>
+  const toggleSort = (key) => {
+    setSort((current) => ({
+      key,
+      direction:
+        current.key === key && current.direction === "asc" ? "desc" : "asc",
+    }));
+  };
 
-                    <td className="px-4 py-3 text-gray-200">{formatDateTime(b.pickupDate)}</td>
-
-                    <td className="px-4 py-3 text-gray-100">${formatMoney(b.totalPrice)}</td>
-
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold ${paymentBadge(paymentStatus)}`}>
-                        {paymentStatus}
-                      </span>
-
-                      {freeLabel && (
-                        <div className="text-xs text-gray-300 mt-1">
-                          {freeLabel}
-                        </div>
-                      )}
-
-                      {b.status === "pending" && isPaid && (
-                        <div className="text-xs text-[#D4AF37] mt-1">Paid ✅ awaiting confirmation</div>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold ${statusPill(b.status)}`}>
-                        {b.status}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <select
-                        value={b.driver?._id || ""}
-                        onChange={async (e) => {
-                          const driverId = e.target.value || null;
-                          try {
-                            const res = await axios.put(
-                              `${API_BASE}/api/bookings/${b._id}/assign-driver`,
-                              { driverId },
-                              { headers: { Authorization: `Bearer ${token}` } }
-                            );
-
-                            const updated = res.data;
-                            setBookings((prev) => prev.map((x) => (x._id === b._id ? updated : x)));
-                          } catch (err) {
-                            alert(err?.response?.data?.error || err.message);
-                          }
-                        }}
-                        className="bg-gray-700 border border-gray-500 rounded p-2 text-gray-100 w-full"
-                      >
-                        <option value="">Unassigned</option>
-                        {drivers.map((d) => (
-                          <option key={d._id} value={d._id}>
-                            {d.name} ({d.email})
-                          </option>
-                        ))}
-                      </select>
-
-                      {b.driver?.name && (
-                        <div className="text-xs text-gray-400 mt-1">
-                          Assigned: {b.driver.name}
-                        </div>
-                      )}
-                    </td>
-
-
-                    <td className="px-4 py-3">
-                      <select
-                        value={b.status}
-                        onChange={(e) => handleStatusChange(b._id, e.target.value)}
-                        className="bg-gray-700 border border-gray-500 rounded p-2 text-gray-100"
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="confirmed" disabled={!canProgress}>
-                          Confirmed {!canProgress ? "(requires paid/free)" : ""}
-                        </option>
-                        <option value="enroute" disabled={!canProgress}>
-                          En Route {!canProgress ? "(requires paid/free)" : ""}
-                        </option>
-                        <option value="completed" disabled={b.status === "pending"}>
-                          Completed {b.status === "pending" ? "(confirm first)" : ""}
-                        </option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-
-                      {!canProgress && (
-                        <div className="text-xs text-red-400 mt-1">
-                          Cannot confirm/enroute until payment is <b>paid</b> (backend also blocks this).
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td colSpan="10" className="text-center py-6 text-gray-400 italic">
-                  No bookings found for this filter.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="lg:hidden space-y-4">
-
-  {filteredBookings.length > 0 ? (
-
-    filteredBookings.map((b) => {
-
-      const paymentStatus = b.paymentStatus || "pending";
-      const isPaid = paymentStatus === "paid";
-      const isFree = !!b.freeReason;
-      const canProgress = isPaid || isFree;
-      const freeLabel = freeBadge(b);
-      const contact = getBookingContact(b);
-
-      return (
-
-        <div
-          key={b._id}
-          className="bg-[#111111] border border-gray-700 rounded-xl p-4"
-        >
-
-          <div className="flex justify-between items-start">
-
-            <div>
-              <h3 className="font-semibold text-[#D4AF37]">
-                {b.car?.name || b.carSnapshot?.name}
-              </h3>
-
-              <p className="text-xs text-gray-400">
-                {b.carSnapshot?.category}
+  const columns = [
+      {
+        key: "car",
+        label: "Vehicle / route",
+        render: (booking) => (
+          <div className="min-w-36">
+            <p className="font-medium text-[var(--admin-text)]">
+              {booking.car?.name || booking.carSnapshot?.name || "Vehicle"}
+            </p>
+            <p className="mt-1 max-w-56 truncate text-xs text-[var(--admin-text-subtle)]">
+              {booking.pickupLocation || "Pickup"} → {booking.dropoffLocation || "Drop-off"}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: "customer",
+        label: "Customer",
+        sortable: true,
+        render: (booking) => {
+          const contact = contactFor(booking);
+          return (
+            <div className="min-w-32">
+              <p className="font-medium text-[var(--admin-text)]">{contact.name}</p>
+              <p className="mt-1 max-w-44 truncate text-xs text-[var(--admin-text-subtle)]">
+                {contact.email}
               </p>
             </div>
-
-            <span
-              className={`px-3 py-1 rounded-full text-xs font-semibold ${statusPill(
-                b.status
-              )}`}
-            >
-              {b.status}
-            </span>
-
+          );
+        },
+      },
+      {
+        key: "pickupDate",
+        label: "Pickup",
+        sortable: true,
+        render: (booking) => (
+          <span className="whitespace-nowrap">{formatDate(booking.pickupDate)}</span>
+        ),
+      },
+      {
+        key: "totalPrice",
+        label: "Booking total",
+        align: "right",
+        render: (booking) => (
+          <span className="whitespace-nowrap font-medium tabular-nums text-[var(--admin-text)]">
+            {money(booking.totalPrice)}
+          </span>
+        ),
+      },
+      {
+        key: "paymentStatus",
+        label: "Payment",
+        render: (booking) => (
+          <div className="space-y-1">
+            <AdminBadge variant={paymentVariant(booking.paymentStatus)} dot>
+              {titleCase(booking.paymentStatus)}
+            </AdminBadge>
+            {booking.freeReason && (
+              <p className="text-xs text-[var(--admin-text-subtle)]">
+                Complimentary · {titleCase(booking.freeReason)}
+              </p>
+            )}
           </div>
-
-          <div className="mt-4 space-y-2 text-sm">
-
-            <div>
-              <span className="text-gray-400">Customer:</span>{" "}
-              {contact.name}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Phone:</span>{" "}
-              {contact.phone}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Email:</span>{" "}
-              {contact.email}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Pickup:</span>{" "}
-              {b.pickupLocation}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Dropoff:</span>{" "}
-              {b.dropoffLocation}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Pickup Time:</span>{" "}
-              {formatDateTime(b.pickupDate)}
-            </div>
-
-            <div>
-              <span className="text-gray-400">Total:</span>{" "}
-              <span className="font-bold text-[#D4AF37]">
-                ${formatMoney(b.totalPrice)}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-
-              <span
-                className={`px-2 py-1 rounded-full text-xs font-semibold ${paymentBadge(
-                  paymentStatus
-                )}`}
+        ),
+      },
+      {
+        key: "driver",
+        label: "Driver",
+        hideOnMobile: true,
+        render: (booking) => {
+          const controlId = `booking-driver-${booking._id}`;
+          return (
+            <div className="min-w-40">
+              <label className="sr-only" htmlFor={controlId}>
+                Assign driver for {contactFor(booking).name}
+              </label>
+              <AdminSelect
+                id={controlId}
+                value={booking.driver?._id || ""}
+                disabled={Boolean(updating[booking._id]) || Boolean(driversError)}
+                onChange={(event) => changeDriver(booking, event.target.value)}
               >
-                {paymentStatus}
-              </span>
-
-              {freeLabel && (
-                <span className="text-xs text-gray-300">
-                  {freeLabel}
-                </span>
-              )}
-
+                <option value="">Unassigned</option>
+                {drivers.map((driver) => (
+                  <option key={driver._id} value={driver._id}>
+                    {driver.name}
+                  </option>
+                ))}
+              </AdminSelect>
             </div>
-
-          </div>
-
-          <div className="mt-5">
-
-            <label className="block text-xs text-gray-400 mb-1">
-              Assign Driver
-            </label>
-
-            <select
-              value={b.driver?._id || ""}
-              onChange={async (e) => {
-
-                const driverId = e.target.value || null;
-
-                try {
-
-                  const res = await axios.put(
-                    `${API_BASE}/api/bookings/${b._id}/assign-driver`,
-                    { driverId },
-                    {
-                      headers: {
-                        Authorization: `Bearer ${token}`,
-                      },
-                    }
-                  );
-
-                  const updated = res.data;
-
-                  setBookings((prev) =>
-                    prev.map((x) =>
-                      x._id === b._id ? updated : x
-                    )
-                  );
-
-                } catch (err) {
-                  alert(err?.response?.data?.error || err.message);
-                }
-
-              }}
-              className="w-full mt-1 bg-gray-800 border border-gray-600 rounded-lg p-2"
-            >
-
-              <option value="">Unassigned</option>
-
-              {drivers.map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.name}
+          );
+        },
+      },
+      {
+        key: "status",
+        label: "Booking status",
+        render: (booking) => {
+          const controlId = `booking-status-${booking._id}`;
+          const paymentIsVerified =
+            booking.paymentStatus === "paid" || Boolean(booking.freeReason);
+          return (
+            <div className="min-w-36 space-y-2">
+              <AdminBadge variant={bookingVariant(booking.status)} dot>
+                {titleCase(booking.status)}
+              </AdminBadge>
+              <label className="sr-only" htmlFor={controlId}>
+                Change booking status for {contactFor(booking).name}
+              </label>
+              <AdminSelect
+                id={controlId}
+                value={booking.status}
+                disabled={Boolean(updating[booking._id])}
+                onChange={(event) => changeStatus(booking, event.target.value)}
+              >
+                <option value="pending">Pending</option>
+                <option
+                  value="confirmed"
+                  disabled={!paymentIsVerified || booking.status !== "pending"}
+                >
+                  Confirmed
                 </option>
-              ))}
+                <option
+                  value="enroute"
+                  disabled={!paymentIsVerified || booking.status !== "confirmed"}
+                >
+                  En route
+                </option>
+                <option value="completed" disabled={booking.status !== "enroute"}>
+                  Completed
+                </option>
+                <option value="cancelled" disabled={booking.status !== "pending"}>
+                  Cancelled
+                </option>
+              </AdminSelect>
+            </div>
+          );
+        },
+      },
+    ];
 
-            </select>
+  return (
+    <div className="mx-auto w-full max-w-[1500px]">
+      <AdminPageHeader
+        eyebrow="Operations"
+        title="Bookings"
+        description="Review payment and trip status, assign drivers, and move eligible reservations through their operational lifecycle."
+        actions={
+          <AdminButton
+            variant="secondary"
+            onClick={() => {
+              fetchBookings();
+              fetchDrivers();
+            }}
+            loading={loading}
+          >
+            Refresh
+          </AdminButton>
+        }
+      />
 
+      <AdminCard className="mb-5">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-end">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Booking status filter">
+            {FILTERS.map(({ key, label }) => (
+              <AdminButton
+                key={key}
+                variant={filter === key ? "primary" : "secondary"}
+                size="sm"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </AdminButton>
+            ))}
           </div>
-
-          <div className="mt-4">
-
-            <label className="block text-xs text-gray-400 mb-1">
-              Booking Status
-            </label>
-
-            <select
-              value={b.status}
-              onChange={(e) =>
-                handleStatusChange(b._id, e.target.value)
-              }
-              className="w-full bg-gray-800 border border-gray-600 rounded-lg p-2"
-            >
-
-              <option value="pending">Pending</option>
-
-              <option
-                value="confirmed"
-                disabled={!canProgress}
-              >
-                Confirmed
-              </option>
-
-              <option
-                value="enroute"
-                disabled={!canProgress}
-              >
-                En Route
-              </option>
-
-              <option
-                value="completed"
-                disabled={b.status === "pending"}
-              >
-                Completed
-              </option>
-
-              <option value="cancelled">
-                Cancelled
-              </option>
-
-            </select>
-
-          </div>
-
+          <AdminField label="Search bookings">
+            <AdminInput
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Customer, email, route, vehicle…"
+              leadingIcon={<Search size={16} />}
+            />
+          </AdminField>
         </div>
+        {driversError && (
+          <p
+            role="status"
+            className="mt-4 rounded-lg border border-[var(--admin-warning)] bg-[var(--admin-warning-soft)] p-3 text-sm text-[var(--admin-warning)]"
+          >
+            {driversError} Driver assignment is temporarily unavailable.
+          </p>
+        )}
+      </AdminCard>
 
-      );
+      {actionError && (
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-[var(--admin-danger)] bg-[var(--admin-danger-soft)] p-3 text-sm text-[var(--admin-danger)]"
+        >
+          {actionError}
+        </p>
+      )}
 
-    })
-
-  ) : (
-
-    <div className="text-center py-10 text-gray-400">
-      No bookings found.
-    </div>
-
-  )}
-
-</div>
+      <AdminCard
+        title="Reservation queue"
+        description={`${filteredBookings.length.toLocaleString()} matching booking${filteredBookings.length === 1 ? "" : "s"} · payment must be paid or complimentary before dispatch status can progress.`}
+        flush
+      >
+        {loadError ? (
+          <div className="p-5">
+            <div role="alert" className="text-sm text-[var(--admin-danger)]">
+              {loadError}
+            </div>
+            <AdminButton className="mt-4" variant="secondary" onClick={fetchBookings}>
+              Retry
+            </AdminButton>
+          </div>
+        ) : (
+          <>
+            <AdminTable
+              caption="Admin booking queue"
+              columns={columns}
+              data={visibleBookings}
+              rowKey="_id"
+              loading={loading}
+              emptyTitle="No bookings match"
+              emptyDescription="Adjust the search or status filter to see other reservations."
+              onSort={toggleSort}
+              sortKey={sort.key}
+              sortDirection={sort.direction}
+            />
+            {filteredBookings.length > 0 && (
+              <div className="flex flex-col gap-3 border-t border-[var(--admin-border)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <p className="text-xs text-[var(--admin-text-muted)]">
+                  Showing {(currentPage - 1) * PAGE_SIZE + 1}–
+                  {Math.min(currentPage * PAGE_SIZE, filteredBookings.length)} of{" "}
+                  {filteredBookings.length}
+                </p>
+                <div className="flex gap-2">
+                  <AdminButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    Previous
+                  </AdminButton>
+                  <span className="inline-flex min-h-9 items-center px-2 text-xs text-[var(--admin-text-muted)]">
+                    Page {currentPage} of {pageCount}
+                  </span>
+                  <AdminButton
+                    variant="secondary"
+                    size="sm"
+                    disabled={currentPage >= pageCount}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    Next
+                  </AdminButton>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </AdminCard>
     </div>
   );
 }

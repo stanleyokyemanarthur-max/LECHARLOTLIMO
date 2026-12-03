@@ -168,6 +168,12 @@ export const createBooking = async (req, res) => {
     const carData = await Car.findById(car);
     if (!carData) return res.status(404).json({ error: "CAR_NOT_FOUND" });
 
+    if (carData.status === "unavailable") {
+      return res.status(409).json({
+        error: "This vehicle is currently unavailable. Please choose another vehicle.",
+      });
+    }
+
     if (!carData.fleetKey) {
       return res.status(400).json({ error: "Missing fleetKey" });
     }
@@ -215,6 +221,28 @@ export const createBooking = async (req, res) => {
     await runWithTransactionRetry(session, async () => {
       await lockFleetAvailability(carData.fleetKey, session);
 
+      const lockedCar = await Car.findById(car).session(session);
+      if (!lockedCar) {
+        throw Object.assign(new Error("CAR_NOT_FOUND"), { statusCode: 404 });
+      }
+      if (lockedCar.fleetKey !== carData.fleetKey) {
+        throw Object.assign(
+          new Error("Vehicle fleet changed while booking. Please select the vehicle again."),
+          { statusCode: 409 },
+        );
+      }
+      if (lockedCar.status === "unavailable") {
+        throw Object.assign(
+          new Error("This vehicle is currently unavailable. Please choose another vehicle."),
+          { statusCode: 409 },
+        );
+      }
+
+      const lockedTotalUnits = Number(lockedCar.totalUnits);
+      if (!Number.isInteger(lockedTotalUnits) || lockedTotalUnits < 1) {
+        throw Object.assign(new Error("Invalid fleet capacity"), { statusCode: 400 });
+      }
+
       const lockedReward = rewardId
         ? await lockRewardForBooking({
             rewardId,
@@ -231,7 +259,7 @@ export const createBooking = async (req, res) => {
         now,
       });
 
-      if (overlap >= totalUnits) {
+      if (overlap >= lockedTotalUnits) {
         throw new Error("CAR_UNAVAILABLE");
       }
 
@@ -263,7 +291,7 @@ export const createBooking = async (req, res) => {
               image: carData.image,
               pricePerMile: rate,
               rateMultiplier: multiplier,
-              totalUnits,
+              totalUnits: lockedTotalUnits,
               fleetKey: carData.fleetKey,
             },
 

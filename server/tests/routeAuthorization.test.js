@@ -19,6 +19,7 @@ const [
   { default: paymentRoutes },
   { default: paypalRoutes },
   { default: Booking },
+  { default: Car },
   { default: User },
   { default: paypalClient },
 ] = await Promise.all([
@@ -26,6 +27,7 @@ const [
   import("../routes/paymentRoutes.js"),
   import("../routes/paypalRoutes.js"),
   import("../models/Booking.js"),
+  import("../models/Car.js"),
   import("../models/User.js"),
   import("../config/paypal.js"),
 ]);
@@ -156,6 +158,39 @@ test("unauthenticated booking creation reaches validation without DB or provider
   assert.equal(databaseOperations, databaseCallsBefore);
   assert.equal(paypalOperations, paypalCallsBefore);
   assert.equal(stripeOperations, stripeCallsBefore);
+});
+
+test("booking API rejects a direct guest booking for an unavailable vehicle", async (t) => {
+  let bookingCreateCalls = 0;
+  t.mock.method(mongoose, "startSession", async () => ({ endSession() {} }));
+  t.mock.method(Booking, "findOne", async () => null);
+  t.mock.method(Car, "findById", async () => ({ status: "unavailable" }));
+  t.mock.method(Booking, "create", async () => {
+    bookingCreateCalls += 1;
+    throw new Error("Unavailable vehicles must not create bookings");
+  });
+
+  const response = await fetch(`${baseUrl}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      car: "507f1f77bcf86cd799439011",
+      pickupLocation: "Pickup",
+      dropoffLocation: "Dropoff",
+      pickupDate: "2027-01-01T10:00:00.000Z",
+      dropoffDate: "2027-01-01T11:00:00.000Z",
+      guestDetails: {
+        fullName: "Local Test Guest",
+        email: "guest@example.test",
+        phone: "+1 202 555 0123",
+      },
+    }),
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 409);
+  assert.match(data.error, /currently unavailable/i);
+  assert.equal(bookingCreateCalls, 0);
 });
 
 test("malformed and invalid Bearer booking creation is rejected before DB access", async () => {

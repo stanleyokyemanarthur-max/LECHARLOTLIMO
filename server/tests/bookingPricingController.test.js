@@ -40,17 +40,23 @@ function mockMapDistance() {
   };
 }
 
-function mockCarLookup() {
+function mockCarLookup(overrides = {}) {
   const previousFindById = Car.findById;
-  Car.findById = async () => ({
-    _id: "507f1f77bcf86cd799439011",
-    name: "Test Vehicle",
-    type: "Luxury",
-    perMileRate: 3,
-    rateMultiplier: 1.5,
-    totalUnits: 1,
-    fleetKey: "test-fleet",
-  });
+  Car.findById = () => {
+    const car = {
+      _id: "507f1f77bcf86cd799439011",
+      name: "Test Vehicle",
+      type: "Luxury",
+      perMileRate: 3,
+      rateMultiplier: 1.5,
+      totalUnits: 1,
+      fleetKey: "test-fleet",
+      ...overrides,
+    };
+    const query = Promise.resolve(car);
+    query.session = () => Promise.resolve(car);
+    return query;
+  };
   return () => {
     Car.findById = previousFindById;
   };
@@ -73,7 +79,7 @@ function makeResponse() {
 
 test("booking creation persists a server quote, not submitted fare or distance", async () => {
   const restoreMap = mockMapDistance();
-  const restoreCar = mockCarLookup();
+  const restoreCar = mockCarLookup({ status: "available" });
   const previousStartSession = mongoose.startSession;
   const previousFindOne = Booking.findOne;
   const previousCountDocuments = Booking.countDocuments;
@@ -134,6 +140,7 @@ test("booking creation persists a server quote, not submitted fare or distance",
     assert.ok(bookingData[0].holdExpiresAt.getTime() - Date.now() <= 15 * 60 * 1000);
     assert.equal(fleetLocks.length, 1);
     assert.equal(fleetLocks[0].filter.fleetKey, "test-fleet");
+    assert.equal(fleetLocks[0].update.$inc.lockVersion, 1);
     assert.equal(fleetLocks[0].options.session, session);
   } finally {
     restoreMap();
@@ -143,6 +150,154 @@ test("booking creation persists a server quote, not submitted fare or distance",
     Booking.countDocuments = previousCountDocuments;
     Booking.create = previousCreate;
     FleetAvailabilityLock.findOneAndUpdate = previousFleetLock;
+  }
+});
+
+test("booking rechecks vehicle availability after acquiring the fleet lock", async (t) => {
+  const restoreMap = mockMapDistance();
+  const previousFindOne = Booking.findOne;
+  let carLookups = 0;
+  const availableCar = {
+    _id: "507f1f77bcf86cd799439011",
+    name: "Test Vehicle",
+    type: "Luxury",
+    perMileRate: 3,
+    rateMultiplier: 1.5,
+    totalUnits: 1,
+    fleetKey: "test-fleet",
+    status: "available",
+  };
+  const unavailableCar = { ...availableCar, status: "unavailable" };
+  const session = { withTransaction: async (operation) => operation(), endSession() {} };
+  t.mock.method(mongoose, "startSession", async () => session);
+  t.mock.method(Car, "findById", () => {
+    const car = carLookups++ === 0 ? availableCar : unavailableCar;
+    const query = Promise.resolve(car);
+    query.session = () => Promise.resolve(car);
+    return query;
+  });
+  t.mock.method(FleetAvailabilityLock, "findOneAndUpdate", async () => ({}));
+  Booking.findOne = async () => null;
+  t.mock.method(Booking, "create", async () => {
+    assert.fail("A vehicle unavailable under the lock must not be booked");
+  });
+
+  try {
+    const response = makeResponse();
+    await createBooking(
+      {
+        user: { _id: "507f1f77bcf86cd799439012" },
+        body: {
+          car: "507f1f77bcf86cd799439011",
+          pickupLocation: "Pickup",
+          dropoffLocation: "Dropoff",
+          pickupDate: "2027-01-01T10:00:00.000Z",
+          dropoffDate: "2027-01-01T11:00:00.000Z",
+        },
+      },
+      response,
+    );
+
+    assert.equal(response.statusCode, 409);
+    assert.match(response.body.error, /currently unavailable/i);
+    assert.equal(carLookups, 2);
+  } finally {
+    restoreMap();
+    Booking.findOne = previousFindOne;
+  }
+});
+
+test("booking creation rejects an unavailable vehicle before creating a booking", async (t) => {
+  const restoreCar = mockCarLookup({ status: "unavailable" });
+  const previousStartSession = mongoose.startSession;
+  const previousFindOne = Booking.findOne;
+  let sessionEnded = false;
+  const session = {
+    endSession() {
+      sessionEnded = true;
+    },
+  };
+  mongoose.startSession = async () => session;
+  Booking.findOne = async () => null;
+  t.mock.method(Booking, "create", async () => {
+    assert.fail("Unavailable vehicles must not create bookings");
+  });
+
+  try {
+    const response = makeResponse();
+    await createBooking(
+      {
+        user: { _id: "507f1f77bcf86cd799439012" },
+        body: {
+          car: "507f1f77bcf86cd799439011",
+          pickupLocation: "Pickup",
+          dropoffLocation: "Dropoff",
+          pickupDate: "2027-01-01T10:00:00.000Z",
+          dropoffDate: "2027-01-01T11:00:00.000Z",
+        },
+      },
+      response,
+    );
+
+    assert.equal(response.statusCode, 409);
+    assert.match(response.body.error, /currently unavailable/i);
+    assert.equal(sessionEnded, true);
+  } finally {
+    restoreCar();
+    mongoose.startSession = previousStartSession;
+    Booking.findOne = previousFindOne;
+  }
+});
+
+test("existing pending bookings remain resumable when their vehicle is unavailable", async (t) => {
+  const previousStartSession = mongoose.startSession;
+  const previousFindOne = Booking.findOne;
+  const existingBooking = {
+    _id: "existing-booking",
+    user: "507f1f77bcf86cd799439012",
+    car: "507f1f77bcf86cd799439011",
+    pickupLocation: "Pickup",
+    dropoffLocation: "Dropoff",
+    pickupDate: new Date("2027-01-01T10:00:00.000Z"),
+    totalPrice: 45,
+    status: "pending",
+    paymentStatus: "awaiting_payment",
+  };
+  const session = { endSession() {} };
+  mongoose.startSession = async () => session;
+  Booking.findOne = async () => existingBooking;
+  t.mock.method(Car, "findById", async () => {
+    assert.fail("Existing bookings should resume before vehicle availability is checked");
+  });
+  t.mock.method(Booking, "create", async () => {
+    assert.fail("Resuming an existing booking must not create another booking");
+  });
+
+  try {
+    const response = makeResponse();
+    await createBooking(
+      {
+        user: { _id: "507f1f77bcf86cd799439012" },
+        body: {
+          car: "507f1f77bcf86cd799439011",
+          pickupLocation: "Pickup",
+          dropoffLocation: "Dropoff",
+          pickupDate: "2027-01-01T10:00:00.000Z",
+          dropoffDate: "2027-01-01T11:00:00.000Z",
+          tripType: "oneWay",
+        },
+      },
+      response,
+    );
+
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.body.resumePayment, true);
+    assert.equal(response.body.booking._id, existingBooking._id);
+    assert.equal(response.body.booking.totalPrice, existingBooking.totalPrice);
+    assert.equal(response.body.booking.paymentStatus, existingBooking.paymentStatus);
+  } finally {
+    mongoose.startSession = previousStartSession;
+    Booking.findOne = previousFindOne;
   }
 });
 
@@ -319,6 +474,7 @@ test("fleet lock contention is translated into a retryable transaction error", a
   const session = {};
   t.mock.method(FleetAvailabilityLock, "findOneAndUpdate", async (filter, update, options) => {
     assert.equal(filter.fleetKey, "test-fleet");
+    assert.equal(update.$inc.lockVersion, 1);
     assert.equal(options.session, session);
     throw Object.assign(new Error("duplicate key"), { code: 11000 });
   });
