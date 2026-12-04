@@ -1,8 +1,35 @@
 {
+  "cleanUrls": true,
   "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/"
-    }
+    { "source": "/car/:id", "destination": "/spa.html" },
+    { "source": "/signup", "destination": "/spa.html" },
+    { "source": "/login", "destination": "/spa.html" },
+    { "source": "/reservation-form", "destination": "/spa.html" },
+    { "source": "/reserve", "destination": "/spa.html" },
+    { "source": "/select-car", "destination": "/spa.html" },
+    { "source": "/final-details", "destination": "/spa.html" },
+    { "source": "/verify-otp", "destination": "/spa.html" },
+    { "source": "/enableauthenticator", "destination": "/spa.html" },
+    { "source": "/verify-totp-login", "destination": "/spa.html" },
+    { "source": "/lost-authenticator", "destination": "/spa.html" },
+    { "source": "/reset-totp/:token", "destination": "/spa.html" },
+    { "source": "/forgot-password", "destination": "/spa.html" },
+    { "source": "/reset-password/:token", "destination": "/spa.html" },
+    { "source": "/dashboard", "destination": "/spa.html" },
+    { "source": "/mybookings", "destination": "/spa.html" },
+    { "source": "/booking-success", "destination": "/spa.html" },
+    { "source": "/booking-cancelled", "destination": "/spa.html" },
+    { "source": "/guest-booking", "destination": "/spa.html" },
+    { "source": "/admin", "destination": "/spa.html" },
+    { "source": "/admin/dashboard", "destination": "/spa.html" },
+    { "source": "/admin/design-system", "destination": "/spa.html" },
+    { "source": "/admin/bookings", "destination": "/spa.html" },
+    { "source": "/admin/users", "destination": "/spa.html" },
+    { "source": "/admin/cars", "destination": "/spa.html" },
+    { "source": "/admin/broadcast", "destination": "/spa.html" },
+    { "source": "/admin/rewards", "destination": "/spa.html" },
+    { "source": "/admin/milestones", "destination": "/spa.html" },
+    { "source": "/driver", "destination": "/spa.html" },
+    { "source": "/driver/dashboard", "destination": "/spa.html" }
   ]
 }

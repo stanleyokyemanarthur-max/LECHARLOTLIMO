@@ -3,11 +3,22 @@ import { API_ORIGIN } from "../config/api";
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { normalizeAuthUser } from "../utils/authSession";
 
-// Load from localStorage
-const storedToken = localStorage.getItem("token");
-const storedUser = normalizeAuthUser(
-  JSON.parse(localStorage.getItem("user") || "null"),
-);
+// Load persisted credentials only in the browser so public pages can render on the server.
+const storedToken =
+  typeof window === "undefined" ? null : window.localStorage.getItem("token");
+const storedUser =
+  typeof window === "undefined"
+    ? null
+    : normalizeAuthUser(
+        JSON.parse(window.localStorage.getItem("user") || "null"),
+      );
+
+export const createGuestAuthState = () => ({
+  token: null,
+  userInfo: null,
+  status: "idle",
+  error: null,
+});
 
 export const fetchUserFromToken = createAsyncThunk(
   "auth/fetchUserFromToken",
@@ -34,10 +45,9 @@ export const fetchUserFromToken = createAsyncThunk(
 );
 
 const initialState = {
+  ...createGuestAuthState(),
   token: storedToken || null,
   userInfo: storedUser || null,
-  status: "idle",
-  error: null,
 };
 
 const authSlice = createSlice({

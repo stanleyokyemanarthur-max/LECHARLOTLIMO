@@ -1,103 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-
-  <!-- Homepage -->
-  <url>
-    <loc>https://www.lecharlotlimousine.com/</loc>
-    <priority>1.0</priority>
-  </url>
-
-  <!-- Main pages -->
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services</loc>
-    <priority>0.9</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet</loc>
-    <priority>0.9</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/reserve</loc>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://www.lecharlotlimousine.com/about</loc>
-  </url>
-  <url>
-    <loc>https://www.lecharlotlimousine.com/contact</loc>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/airport-services</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/business-travels</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/sporting-events</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/anniversaries</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/night-in-town</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/weddings</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/proms</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/concerts</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/services/festival-event-transportation</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <!-- Fleet detail pages -->
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet/cadillac-escalade</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet/chevrolet-suburban</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet/sprinter-van</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet/gmc-yukon-denali</loc>
-    <priority>0.8</priority>
-  </url>
-
-  <url>
-    <loc>https://www.lecharlotlimousine.com/fleet/stretch-limo-10</loc>
-    <priority>0.8</priority>
-  </url>
-
+  <url><loc>https://www.lecharlotlimousine.com/</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/about</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/contact</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/airport-services</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/business-travels</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/sporting-events</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/anniversaries</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/night-in-town</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/weddings</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/proms</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/concerts</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/services/festival-event-transportation</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/airport-services</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/wine-tours</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/concerts</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/wedding-limousine-service</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/night-in-town</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/prom-limousine-service</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/anniversary-services</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/sporting-events</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/service/fbo-executive-chauffeur-service</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet/cadillac-escalade</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet/chevrolet-suburban</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet/sprinter-van</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet/gmc-yukon-denali</loc></url>
+  <url><loc>https://www.lecharlotlimousine.com/fleet/stretch-limo-10</loc></url>
 </urlset>

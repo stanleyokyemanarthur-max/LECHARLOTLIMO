@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchUserFromToken } from "./slices/authSlice.js";
 import {
@@ -10,52 +10,54 @@ import {
 } from "react-router-dom";
 import "./App.css";
 import Nav from "./Components/Nav";
-import Index from "./Pages/Index";
-import About from "./Pages/About";
-import CarsDetails from "./Pages/CarsDetails";
-import BookingCancelled from "./Pages/BookingCancelled";
 import Footer from "./Components/Footer";
-import Contact from "./Pages/Contact";
-import Signup from "./Pages/Signup";
-import Login from "./Pages/Login";
-import Dashboard from "./Pages/Dashboard";
-import MyBookings from "./Pages/MyBookings";
-import AdminDashboard from "./Pages/admin/AdminDashboard";
-import DriverDashboard from "./Pages/driver/DriverDashboard";
 import ProtectedRoute from "./Components/ProtectedRoute";
 import BookingAuthGate from "./Components/BookingAuthGate";
-import AdminLayout from "./Pages/admin/AdminLayout";
-import AdminDesignSystem from "./Pages/admin/AdminDesignSystem";
-import DriverLayout from "./Pages/driver/DriverLayout";
 import AdminRoute from "./Components/AdminRoute";
-import AdminBookings from "./Pages/admin/AdminBookings";
-import AdminUsers from "./Pages/admin/AdminUsers";
-import AdminCars from "./Pages/admin/AdminCars";
-import BookingSuccess from "./Pages/BookingSuccess"; 
-import GuestBooking from "./Pages/GuestBooking";
-import ReservationForm from "./Pages/ReservationForm";
-import ReservationPage from "./Pages/ReservationPage";
-import SelectCar from "./Pages/SelectCar";
-import FleetPage from "./Pages/FleetPage";
-import FleetDetails from "./Pages/FleetDetails.jsx";
-import Services from "./Pages/Services.jsx";
-import ServiceDetails from "./Pages/ServiceDetails.jsx";
-import AllServices from "./Pages/AllServices.jsx";
-import FinalDetails from "./Pages/FinalDetails.jsx";
-import VerifyOtp from "./Pages/VerifyOtp.jsx";
-import EnableAuthenticator from "./Pages/EnableAuthenticator.jsx";
-import VerifyTOTPLogin from "./Pages/VerifyTOTPLogin.jsx"
-import ResetTOTP from "./Pages/ResetTOTP.jsx";
-import LostAuthenticator from "./Pages/LostAuthenticator.jsx";
-import AdminBroadcast from "./Pages/admin/AdminBroadcast.jsx";
-import AdminRewardsPage from "./Pages/admin/adminRewardsPage.jsx";
-import AdminMilestonesPage from "./Pages/admin/AdminMilestonesPage.jsx";
-import ForgotPassword from "./Pages/ForgotPassword";
-import ResetPassword from "./Pages/ResetPassword";
 import ScrollToTop from "./Components/ScrollTop.jsx";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { PayPalScriptProvider } from "@paypal/react-paypal-js";
+import RouteMetadata from "./seo/RouteMetadata.jsx";
+
+const Index = lazy(() => import("./Pages/Index.jsx"));
+const About = lazy(() => import("./Pages/About.jsx"));
+const CarsDetails = lazy(() => import("./Pages/CarsDetails.jsx"));
+const BookingCancelled = lazy(() => import("./Pages/BookingCancelled.jsx"));
+const Contact = lazy(() => import("./Pages/Contact.jsx"));
+const Signup = lazy(() => import("./Pages/Signup.jsx"));
+const Login = lazy(() => import("./Pages/Login.jsx"));
+const Dashboard = lazy(() => import("./Pages/Dashboard.jsx"));
+const MyBookings = lazy(() => import("./Pages/MyBookings.jsx"));
+const AdminDashboard = lazy(() => import("./Pages/admin/AdminDashboard.jsx"));
+const DriverDashboard = lazy(() => import("./Pages/driver/DriverDashboard.jsx"));
+const AdminLayout = lazy(() => import("./Pages/admin/AdminLayout.jsx"));
+const AdminDesignSystem = lazy(() => import("./Pages/admin/AdminDesignSystem.jsx"));
+const DriverLayout = lazy(() => import("./Pages/driver/DriverLayout.jsx"));
+const AdminBookings = lazy(() => import("./Pages/admin/AdminBookings.jsx"));
+const AdminUsers = lazy(() => import("./Pages/admin/AdminUsers.jsx"));
+const AdminCars = lazy(() => import("./Pages/admin/AdminCars.jsx"));
+const BookingSuccess = lazy(() => import("./Pages/BookingSuccess.jsx"));
+const GuestBooking = lazy(() => import("./Pages/GuestBooking.jsx"));
+const ReservationForm = lazy(() => import("./Pages/ReservationForm.jsx"));
+const ReservationPage = lazy(() => import("./Pages/ReservationPage.jsx"));
+const SelectCar = lazy(() => import("./Pages/SelectCar.jsx"));
+const FleetPage = lazy(() => import("./Pages/FleetPage.jsx"));
+const FleetDetails = lazy(() => import("./Pages/FleetDetails.jsx"));
+const Services = lazy(() => import("./Pages/Services.jsx"));
+const ServiceDetails = lazy(() => import("./Pages/ServiceDetails.jsx"));
+const AllServices = lazy(() => import("./Pages/AllServices.jsx"));
+const FinalDetails = lazy(() => import("./Pages/FinalDetails.jsx"));
+const VerifyOtp = lazy(() => import("./Pages/VerifyOtp.jsx"));
+const EnableAuthenticator = lazy(() => import("./Pages/EnableAuthenticator.jsx"));
+const VerifyTOTPLogin = lazy(() => import("./Pages/VerifyTOTPLogin.jsx"));
+const ResetTOTP = lazy(() => import("./Pages/ResetTOTP.jsx"));
+const LostAuthenticator = lazy(() => import("./Pages/LostAuthenticator.jsx"));
+const AdminBroadcast = lazy(() => import("./Pages/admin/AdminBroadcast.jsx"));
+const AdminRewardsPage = lazy(() => import("./Pages/admin/adminRewardsPage.jsx"));
+const AdminMilestonesPage = lazy(() => import("./Pages/admin/AdminMilestonesPage.jsx"));
+const ForgotPassword = lazy(() => import("./Pages/ForgotPassword.jsx"));
+const ResetPassword = lazy(() => import("./Pages/ResetPassword.jsx"));
 
 
 function App() {
@@ -96,7 +98,9 @@ function AppRoutes() {
   return (
     <>
       {!isAdminRoute && <Nav />}
+      <RouteMetadata />
       <ToastContainer position="top-right" autoClose={5000} />
+      <Suspense fallback={<p role="status">Loading page…</p>}>
       <Routes>
             {/* Public routes */}
 
@@ -192,7 +196,17 @@ function AppRoutes() {
             >
               <Route path="dashboard" element={<DriverDashboard />} />
             </Route>
+            <Route
+              path="*"
+              element={
+                <main className="min-h-screen bg-black px-6 py-24 text-center text-white">
+                  <h1 className="text-3xl font-semibold">Page not found</h1>
+                  <p className="mt-4 text-gray-300">The page you requested could not be found.</p>
+                </main>
+              }
+            />
       </Routes>
+      </Suspense>
       {!isAdminRoute && <Footer />}
     </>
   );

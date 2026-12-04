@@ -17,7 +17,7 @@ const serviceLinks = [
   { label: "Prom transportation", to: "/service/prom-limousine-service" },
 ];
 
-function Footer() {
+function Footer({ year = new Date().getFullYear() }) {
   return (
     <footer className="lc-site-footer px-6 text-white sm:px-8 lg:px-[8%]">
       <div className="mx-auto max-w-7xl">
@@ -95,7 +95,7 @@ function Footer() {
         </div>
 
         <p className="lc-site-footer__bottom">
-          © {new Date().getFullYear()} Le Charlot Limousine. All rights reserved.
+          © {year} Le Charlot Limousine. All rights reserved.
         </p>
       </div>
     </footer>

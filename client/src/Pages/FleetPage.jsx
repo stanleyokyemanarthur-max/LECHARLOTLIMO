@@ -29,8 +29,32 @@ function getFeatureIcon(index) {
 }
 
 function FleetPage() {
+  const fleetStructuredData = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Le Charlot Limousine Fleet",
+    itemListElement: fleetData.map((vehicle, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      item: {
+        "@type": "Vehicle",
+        name: vehicle.name,
+        category: vehicle.category,
+        description: vehicle.description,
+        image: new URL(vehicle.mainImage, "https://www.lecharlotlimousine.com/").toString(),
+        url: `https://www.lecharlotlimousine.com/fleet/${vehicle.slug}`,
+      },
+    })),
+  };
+
   return (
     <main className="lc-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(fleetStructuredData).replace(/</g, "\\u003c"),
+        }}
+      />
       <PageHero
         eyebrow="The fleet"
         title="A considered collection."
