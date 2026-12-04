@@ -210,7 +210,16 @@ export default function SelectCar() {
     handleSelect(availableCar);
   }, [cars, error, loading, tripData]);
 
-  if (!tripData) return null;
+  if (!tripData) {
+    return (
+      <div
+        role="status"
+        className="min-h-screen bg-[#0B0B0B] px-4 py-10 text-center text-gray-400"
+      >
+        Restoring your reservation details…
+      </div>
+    );
+  }
 
   const format = (d) =>
     d ? dayjs(d).format("MM/DD/YYYY hh:mm A") : "";

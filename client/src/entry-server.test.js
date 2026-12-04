@@ -4,6 +4,10 @@ import { resolve, join } from "node:path";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { Provider } from "react-redux";
+import { MemoryRouter } from "react-router-dom";
 import { createServer } from "vite";
 import { writePrerenderedPages } from "../scripts/build.mjs";
 
@@ -16,6 +20,7 @@ let publicRoutes;
 let publicPageMetadata;
 let outputDirectory;
 let servicesData;
+let SelectCar;
 
 before(async () => {
   viteServer = await createServer({
@@ -34,6 +39,7 @@ before(async () => {
   ({ publicPageMetadata } = await viteServer.ssrLoadModule("/src/seo/publicRoutes.js"));
   ({ createPublicStore } = await viteServer.ssrLoadModule("/src/redux/store.js"));
   ({ fetchUserFromToken } = await viteServer.ssrLoadModule("/src/slices/authSlice.js"));
+  ({ default: SelectCar } = await viteServer.ssrLoadModule("/src/Pages/SelectCar.jsx"));
 
   const [{ default: serviceEntries }, { default: chauffeurData }, { default: fleetData }] =
     await Promise.all([
@@ -79,6 +85,22 @@ test("public store uses the production reducers with a deterministic guest auth 
     error: null,
   });
   assert.deepEqual(state.rewards.items, []);
+});
+
+test("vehicle selection shows a status while booking state is being restored", () => {
+  const markup = renderToString(
+    createElement(
+      Provider,
+      { store: createPublicStore() },
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/select-car"] },
+        createElement(SelectCar),
+      ),
+    ),
+  );
+
+  assert.match(markup, /Restoring your reservation details/);
 });
 
 test("existing token restoration validates and stores the authenticated user", async () => {
