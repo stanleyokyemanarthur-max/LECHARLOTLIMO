@@ -1,382 +1,510 @@
-// src/pages/driver/DriverDashboard.jsx
-import { API_ORIGIN } from "../../config/api";
-import React, { useEffect, useState } from "react";
-import axios from "axios";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
+import axios from "axios";
+import {
+  CalendarDays,
+  CarFront,
+  CheckCircle2,
+  Clock3,
+  MapPin,
+  RefreshCw,
+  Users,
+} from "lucide-react";
 
-const getCustomerContact = (booking) => ({
-  name: booking.user?.name || booking.guestDetails?.fullName || "Guest",
-  email: booking.user?.email || booking.guestDetails?.email || "N/A",
-  phone: booking.user?.phone || booking.guestDetails?.phone || "N/A",
-});
+import { API_ORIGIN } from "../../config/api";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminEmptyState,
+  AdminErrorState,
+  AdminPageHeader,
+} from "../admin/ui";
 
 const formatDateTime = (value) => {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleString("en-US", {
+    ? "Scheduled time unavailable"
+    : new Intl.DateTimeFormat("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
         hour: "numeric",
         minute: "2-digit",
-      });
+      }).format(date);
 };
 
-function DriverDashboard() {
+const formatStatus = (value) =>
+  String(value || "unknown")
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+const statusVariant = (status) => {
+  if (["confirmed", "completed"].includes(status)) return "success";
+  if (status === "enroute") return "info";
+  if (status === "pending") return "warning";
+  if (["cancelled", "expired"].includes(status)) return "danger";
+  return "neutral";
+};
+
+const getCustomerContact = (booking) => ({
+  name: booking.user?.name || booking.guestDetails?.fullName || "Guest",
+  email: booking.user?.email || booking.guestDetails?.email || "Not provided",
+  phone: booking.user?.phone || booking.guestDetails?.phone || "Not provided",
+});
+
+const getStatusOptions = (status) => {
+  if (status === "confirmed") {
+    return [
+      { value: "confirmed", label: "Confirmed" },
+      { value: "enroute", label: "En route" },
+    ];
+  }
+  if (status === "enroute") {
+    return [
+      { value: "enroute", label: "En route" },
+      { value: "completed", label: "Completed" },
+    ];
+  }
+  return [];
+};
+
+function MetricCard({ label, value, icon: Icon, variant = "gold" }) {
+  const MetricIcon = Icon;
+  return (
+    <AdminCard className="min-w-0">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm text-[var(--admin-text-muted)]">{label}</p>
+          <p className="admin-kpi-value mt-2">{value}</p>
+        </div>
+        <span className={`admin-dashboard__metric-icon admin-dashboard__metric-icon--${variant}`}>
+          <MetricIcon size={20} aria-hidden="true" />
+        </span>
+      </div>
+    </AdminCard>
+  );
+}
+
+function BookingStatusAction({ booking, updating, onStatusChange }) {
+  const options = getStatusOptions(booking.status);
+  if (!options.length) {
+    return (
+      <p className="text-xs text-[var(--admin-text-muted)]">
+        {booking.status === "pending"
+          ? "Awaiting admin confirmation"
+          : "No further status actions"}
+      </p>
+    );
+  }
+
+  return (
+    <label className="block">
+      <span className="sr-only">Update status for booking {booking.bookingNumber || booking._id}</span>
+      <select
+        value={booking.status}
+        disabled={updating}
+        onChange={(event) => onStatusChange(booking._id, event.target.value)}
+        className="min-h-10 w-full rounded-lg border border-[var(--admin-border-strong)] bg-[var(--admin-surface-elevated)] px-3 py-2 text-sm text-[var(--admin-text)] focus:border-[var(--admin-gold)]"
+      >
+        {options.map((option) => (
+          <option value={option.value} key={option.value}>
+            {updating ? "Updating…" : option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function RideDetails({ booking, onClose, updating, onStatusChange }) {
+  const contact = getCustomerContact(booking);
+  return (
+    <AdminCard
+      title={`Ride details${booking.bookingNumber ? ` · ${booking.bookingNumber}` : ""}`}
+      action={
+        <AdminButton variant="ghost" size="sm" onClick={onClose}>
+          Close details
+        </AdminButton>
+      }
+      className="mb-6"
+    >
+      <div className="grid gap-6 md:grid-cols-2">
+        <div className="space-y-4">
+          <div className="flex items-start gap-3">
+            <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={18} aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Pickup</p>
+              <p className="mt-1 break-words text-[var(--admin-text)]">{booking.pickupLocation || "Not provided"}</p>
+              {booking.flightNumber && (
+                <p className="mt-1 text-sm text-[var(--admin-text-muted)]">Flight {booking.flightNumber}</p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={18} aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Destination</p>
+              <p className="mt-1 break-words text-[var(--admin-text)]">{booking.dropoffLocation || "Not provided"}</p>
+            </div>
+          </div>
+          {booking.tripType === "roundTrip" && booking.returnTrip && (
+            <div className="rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-muted)] p-4">
+              <p className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Return trip</p>
+              <p className="mt-2 break-words text-sm text-[var(--admin-text)]">
+                {booking.returnTrip.pickupLocation} → {booking.returnTrip.dropoffLocation}
+              </p>
+              <p className="mt-1 text-sm text-[var(--admin-text-muted)]">
+                {formatDateTime(booking.returnTrip.pickupDate)}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <dl className="grid content-start gap-4 sm:grid-cols-2">
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Passenger</dt>
+            <dd className="mt-1 font-medium text-[var(--admin-text)]">{contact.name}</dd>
+            <dd className="mt-1 break-all text-sm text-[var(--admin-text-muted)]">{contact.email}</dd>
+            <dd className="text-sm text-[var(--admin-text-muted)]">{contact.phone}</dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Vehicle</dt>
+            <dd className="mt-1 font-medium text-[var(--admin-text)]">
+              {booking.car?.name || booking.carSnapshot?.name || "Vehicle"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Pickup time</dt>
+            <dd className="mt-1 text-[var(--admin-text)]">{formatDateTime(booking.pickupDate)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Passengers & luggage</dt>
+            <dd className="mt-1 text-[var(--admin-text)]">
+              {booking.passengers ?? 1} passengers · {booking.luggage ?? 0} bags
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Trip type</dt>
+            <dd className="mt-1 text-[var(--admin-text)]">
+              {booking.tripType === "roundTrip" ? "Round trip" : "One way"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Fare</dt>
+            <dd className="mt-1 font-semibold text-[var(--admin-gold)]">
+              ${Number(booking.pricing?.totalFare ?? booking.totalPrice ?? 0).toFixed(2)}
+            </dd>
+          </div>
+        </dl>
+      </div>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--admin-border)] pt-4">
+        <AdminBadge variant={statusVariant(booking.status)} dot>
+          {formatStatus(booking.status)}
+        </AdminBadge>
+        <div className="w-full sm:w-56">
+          <BookingStatusAction
+            booking={booking}
+            updating={updating}
+            onStatusChange={onStatusChange}
+          />
+        </div>
+      </div>
+    </AdminCard>
+  );
+}
+
+export default function DriverDashboard() {
+  const { token, userInfo } = useSelector((state) => state.auth);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const { token, userInfo } = useSelector((state) => state.auth);
+  const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [updatingId, setUpdatingId] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  useEffect(() => {
+  const fetchBookings = useCallback(async () => {
     if (!token) {
       setLoading(false);
+      setError("Your driver session is unavailable. Sign in again to continue.");
       return;
     }
 
-    const fetchBookings = async () => {
-      try {
-        const res = await axios.get(
-          `${API_ORIGIN}/api/bookings/driver`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-
-        setBookings(res.data);
-      } catch (error) {
-        console.error("Error fetching bookings:", error.response?.data?.error || error.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchBookings();
+    setError("");
+    try {
+      const { data } = await axios.get(`${API_ORIGIN}/api/bookings/driver`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!Array.isArray(data)) throw new Error("Unexpected booking response.");
+      setBookings(data);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.error ||
+          requestError.message ||
+          "Ride assignments could not be loaded.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
 
+  useEffect(() => {
+    fetchBookings();
+  }, [fetchBookings]);
+
   const handleStatusChange = async (id, newStatus) => {
+    setUpdatingId(id);
+    setActionError("");
     try {
-      const res = await axios.put(
+      const { data } = await axios.put(
         `${API_ORIGIN}/api/bookings/${id}/status`,
         { status: newStatus },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+        { headers: { Authorization: `Bearer ${token}` } },
       );
-
-      setBookings((prev) =>
-        prev.map((b) => (b._id === id ? res.data : b))
+      setBookings((current) =>
+        current.map((booking) => (booking._id === id ? data : booking)),
       );
-    } catch (error) {
-      console.error("STATUS UPDATE FAILED:", error.response?.data || error.message);
+    } catch (requestError) {
+      setActionError(
+        requestError.response?.data?.error ||
+          requestError.response?.data?.message ||
+          "The ride status could not be updated. Please retry.",
+      );
+    } finally {
+      setUpdatingId(null);
     }
+  };
+
+  const sortedBookings = useMemo(
+    () =>
+      [...bookings].sort(
+        (a, b) => new Date(a.pickupDate).getTime() - new Date(b.pickupDate).getTime(),
+      ),
+    [bookings],
+  );
+  const selectedBookingId = searchParams.get("booking");
+  const selectedBooking = bookings.find(
+    (booking) => booking._id === selectedBookingId,
+  );
+
+  const now = new Date();
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
+  const tomorrowStart = new Date(todayStart);
+  tomorrowStart.setDate(tomorrowStart.getDate() + 1);
+  const upcomingCount = bookings.filter((booking) => {
+    if (!["pending", "confirmed", "enroute"].includes(booking.status)) return false;
+    if (booking.status === "enroute") return true;
+    const pickupTime = new Date(booking.pickupDate).getTime();
+    return Number.isFinite(pickupTime) && pickupTime >= now.getTime();
+  }).length;
+  const completedTodayCount = bookings.filter((booking) => {
+    const pickupTime = new Date(booking.pickupDate).getTime();
+    return (
+      booking.status === "completed" &&
+      Number.isFinite(pickupTime) &&
+      pickupTime >= todayStart.getTime() &&
+      pickupTime < tomorrowStart.getTime()
+    );
+  }).length;
+  const pendingCount = bookings.filter((booking) => booking.status === "pending").length;
+
+  const closeDetails = () => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("booking");
+    setSearchParams(nextParams);
+  };
+
+  const openDetails = (id) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("booking", id);
+    setSearchParams(nextParams);
   };
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center min-h-screen text-white text-sm sm:text-base">
-        Loading your bookings...
+      <div className="mx-auto max-w-7xl" role="status">
+        <p className="mb-6 text-sm text-[var(--admin-text-muted)]">Loading your ride assignments…</p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((item) => (
+            <div key={item} className="h-28 animate-pulse rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)]" />
+          ))}
+        </div>
       </div>
     );
   }
 
-  const totalTrips = bookings.length;
-  const completedTrips = bookings.filter((b) => b.status === "completed").length;
-  const pendingTrips = bookings.filter((b) => b.status === "pending").length;
-
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 py-4">
-
-      {/* Header */}
-      <h1 className="text-2xl sm:text-3xl font-bold text-[#D4AF37] mb-4 sm:mb-6">
-        Welcome, {userInfo?.name || "Driver"}
-      </h1>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 mb-6 sm:mb-8">
-        <div className="bg-gray-800 p-4 sm:p-6 rounded-xl text-center">
-          <h3 className="text-sm sm:text-lg text-gray-400">Total Trips</h3>
-          <p className="text-2xl sm:text-3xl font-bold text-[#D4AF37]">
-            {totalTrips}
-          </p>
-
-        </div>
-
-        <div className="bg-gray-800 p-4 sm:p-6 rounded-xl text-center">
-          <h3 className="text-sm sm:text-lg text-gray-400">Completed</h3>
-          <p className="text-2xl sm:text-3xl font-bold text-green-400">
-            {completedTrips}
-          </p>
-        </div>
-
-        <div className="bg-gray-800 p-4 sm:p-6 rounded-xl text-center">
-          <h3 className="text-sm sm:text-lg text-gray-400">Pending</h3>
-          <p className="text-2xl sm:text-3xl font-bold text-yellow-400">
-            {pendingTrips}
-          </p>
-        </div>
-      </div>
-
-      {/* Bookings Table */}
-      <div className="hidden md:block w-full overflow-x-auto rounded-lg border border-gray-700">
-        <table className="w-full table-fixed text-xs sm:text-sm">
-          <thead className="bg-[#D4AF37] text-black">
-            <tr>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Customer</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Phone</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Vehicle</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Pickup</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Trip</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Dropoff</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[180px]">Pickup Time</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[100px]">Fare</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Status</th>
-              <th className="px-3 py-2 whitespace-nowrap w-[120px]">Action</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {bookings.map((b) => (
-              <tr
-                key={b._id}
-                className="border-t border-gray-700 hover:bg-gray-800"
-              >
-
-
-                <td className="px-3 sm:px-4 py-2">
-                  <div className="font-semibold text-xs sm:text-sm">
-                    {getCustomerContact(b).name}
-                  </div>
-                  <div className="text-[10px] sm:text-xs text-gray-400">
-                    {getCustomerContact(b).email}
-                  </div>
-                  <div className="mt-1 text-[10px] sm:text-xs text-gray-300">
-                    {b.passengers ?? 1} passengers · {b.luggage ?? 0} luggage
-                  </div>
-                </td>
-
-                <td className="px-3 sm:px-4 py-2 text-xs sm:text-sm">
-                  {getCustomerContact(b).phone}
-                </td>
-
-                <td className="px-3 sm:px-4 py-2 text-xs sm:text-sm">
-                  {b.car?.name || b.carSnapshot?.name || "—"}
-                </td>
-
-                <td className="px-3 py-2 text-xs">
-                  <div className="truncate" title={b.pickupLocation}>
-                    {b.pickupLocation}
-                  </div>
-                  {b.flightNumber && (
-                    <div className="mt-1 text-[10px] text-gray-300">
-                      Flight {b.flightNumber}
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  {b.tripType === "roundTrip"
-                    ? "Round Trip"
-                    : "One Way"}
-                  {b.tripType === "roundTrip" && b.returnTrip && (
-                    <div className="mt-1 text-[10px] text-gray-300">
-                      <div>{b.returnTrip.pickupLocation} → {b.returnTrip.dropoffLocation}</div>
-                      <div>{formatDateTime(b.returnTrip.pickupDate)}</div>
-                    </div>
-                  )}
-                </td>
-
-                <td className="px-3 py-2 text-xs">
-                  <div className="truncate" title={b.dropoffLocation}>
-                    {b.dropoffLocation}
-                  </div>
-                </td>
-
-                <td className="px-3 sm:px-4 py-2 text-xs sm:text-sm whitespace-nowrap">
-                  {new Date(b.pickupDate).toLocaleString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                </td>
-                <td className="px-3 py-2 font-semibold text-[#D4AF37]">
-                  $
-                  {Number(
-                    b.pricing?.totalFare ??
-                    b.totalPrice ??
-                    0
-                  ).toFixed(2)}
-                </td>
-
-                <td className="px-3 sm:px-4 py-2 capitalize text-xs sm:text-sm">
-                  {b.status}
-                </td>
-
-                <td className="px-3 sm:px-4 py-2">
-                  <select
-                    value={b.status}
-                    disabled={
-                      b.status === "pending" ||
-                      b.status === "completed" ||
-                      b.status === "cancelled"
-                    }
-                    onChange={(e) =>
-                      handleStatusChange(b._id, e.target.value)
-                    }
-                    className={`rounded p-1 sm:p-2 border text-xs sm:text-sm min-w-[120px] sm:min-w-[150px]
-                      ${b.status === "pending" ||
-                        b.status === "completed" ||
-                        b.status === "cancelled"
-                        ? "bg-gray-600 text-gray-300 cursor-not-allowed border-gray-600"
-                        : "bg-gray-700 text-white border-gray-500"
-                      }`}
-                  >
-                    {b.status === "pending" && (
-                      <option value="pending">
-                        Awaiting Admin Confirmation
-                      </option>
-                    )}
-
-                    {b.status === "confirmed" && (
-                      <>
-                        <option value="confirmed">Confirmed</option>
-                        <option value="enroute">En Route</option>
-                      </>
-                    )}
-
-                    {b.status === "enroute" && (
-                      <>
-                        <option value="enroute">En Route</option>
-                        <option value="completed">Completed</option>
-                      </>
-                    )}
-
-                    {b.status === "completed" && (
-                      <option value="completed">Completed</option>
-                    )}
-
-                    {b.status === "cancelled" && (
-                      <option value="cancelled">Cancelled</option>
-                    )}
-                  </select>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="md:hidden space-y-4">
-        {bookings.map((b) => (
-          <div
-            key={b._id}
-            className="bg-gray-800 border border-gray-700 rounded-xl p-4 space-y-3"
+    <div className="mx-auto w-full max-w-7xl">
+      <AdminPageHeader
+        eyebrow="Daily operations"
+        title={`Welcome${userInfo?.name ? `, ${userInfo.name}` : ""}`}
+        description="Review your assigned rides, passenger details, and next operational actions."
+        actions={
+          <AdminButton
+            variant="secondary"
+            leftIcon={<RefreshCw size={15} />}
+            onClick={fetchBookings}
           >
-            <div>
-              <p className="text-xs text-gray-400">Customer</p>
-              <p className="font-semibold">{getCustomerContact(b).name}</p>
-              <p className="text-sm text-gray-400">{getCustomerContact(b).email}</p>
-              <p className="text-sm text-gray-300">
-                {b.passengers ?? 1} passengers · {b.luggage ?? 0} luggage
-              </p>
-            </div>
+            Refresh
+          </AdminButton>
+        }
+      />
 
-            <div>
-              <p className="text-xs text-gray-400">Phone</p>
-              <p>{getCustomerContact(b).phone}</p>
-            </div>
+      {error && bookings.length > 0 && (
+        <AdminErrorState
+          title="Assignments may be out of date"
+          description={error}
+          onRetry={fetchBookings}
+          className="mb-6"
+        />
+      )}
+      {error && bookings.length === 0 && (
+        <AdminErrorState
+          title="Ride assignments could not be loaded"
+          description={error}
+          onRetry={fetchBookings}
+        />
+      )}
 
-            <div>
-              <p className="text-xs text-gray-400">Vehicle</p>
-              <p>{b.car?.name || b.carSnapshot?.name || "—"}</p>
-            </div>
+      {!error && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard label="Assigned bookings" value={bookings.length} icon={CarFront} />
+          <MetricCard label="Upcoming & active rides" value={upcomingCount} icon={CalendarDays} variant="info" />
+          <MetricCard label="Completed rides scheduled today" value={completedTodayCount} icon={CheckCircle2} variant="success" />
+          <MetricCard label="Awaiting confirmation" value={pendingCount} icon={Clock3} variant="warning" />
+        </div>
+      )}
 
-            <div>
-              <p className="text-xs text-gray-400">Pickup</p>
-              <p>{b.pickupLocation}</p>
-              {b.flightNumber && (
-                <p className="text-sm text-gray-300">Flight {b.flightNumber}</p>
-              )}
-            </div>
+      {actionError && (
+        <div className="mb-6">
+          <AdminErrorState title="Ride status was not updated" description={actionError} />
+        </div>
+      )}
 
-            <div>
-              <p className="text-xs text-gray-400">Dropoff</p>
-              <p>{b.dropoffLocation}</p>
-            </div>
+      {selectedBooking && (
+        <RideDetails
+          booking={selectedBooking}
+          onClose={closeDetails}
+          updating={updatingId === selectedBooking._id}
+          onStatusChange={handleStatusChange}
+        />
+      )}
+      {selectedBookingId && !selectedBooking && !loading && (
+        <div className="mb-6">
+          <AdminErrorState
+            title="This booking is not in your current assignments"
+            description="It may have been reassigned or removed. Only rides assigned to your driver account are available here."
+            onRetry={fetchBookings}
+          />
+        </div>
+      )}
 
-            {b.tripType === "roundTrip" && b.returnTrip && (
-              <div>
-                <p className="text-xs text-gray-400">Return Trip</p>
-                <p>{b.returnTrip.pickupLocation} → {b.returnTrip.dropoffLocation}</p>
-                <p className="text-sm text-gray-300">{formatDateTime(b.returnTrip.pickupDate)}</p>
-              </div>
-            )}
+      <AdminCard
+        title="Your ride assignments"
+        description="Upcoming rides appear first. Open a booking for the complete trip sheet and available actions."
+      >
+        {sortedBookings.length === 0 ? (
+          <AdminEmptyState
+            title="No rides assigned yet"
+            description="New assignments from your operations team will appear here and in your notifications."
+            icon={CarFront}
+          />
+        ) : (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {sortedBookings.map((booking) => {
+              const contact = getCustomerContact(booking);
+              const vehicle = booking.car?.name || booking.carSnapshot?.name || "Vehicle";
+              const image = booking.car?.image || booking.carSnapshot?.image;
+              return (
+                <article
+                  key={booking._id}
+                  className="overflow-hidden rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface-elevated)] transition hover:border-[var(--admin-gold-border)]"
+                >
+                  {image && (
+                    <img
+                      src={image}
+                      alt={vehicle}
+                      className="h-40 w-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
+                  <div className="space-y-4 p-4 sm:p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs uppercase tracking-[0.14em] text-[var(--admin-text-subtle)]">
+                          {booking.bookingNumber || "Assigned ride"}
+                        </p>
+                        <h2 className="mt-1 text-lg font-semibold text-[var(--admin-text)]">
+                          {vehicle}
+                        </h2>
+                      </div>
+                      <AdminBadge variant={statusVariant(booking.status)} dot>
+                        {formatStatus(booking.status)}
+                      </AdminBadge>
+                    </div>
 
-            <div>
-              <p className="text-xs text-gray-400">Pickup Time</p>
-              <p>{formatDateTime(b.pickupDate)}</p>
-            </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="flex min-w-0 items-start gap-2">
+                        <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-xs text-[var(--admin-text-subtle)]">Pickup</p>
+                          <p className="break-words text-sm text-[var(--admin-text)]">{booking.pickupLocation || "Not provided"}</p>
+                        </div>
+                      </div>
+                      <div className="flex min-w-0 items-start gap-2">
+                        <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                        <div className="min-w-0">
+                          <p className="text-xs text-[var(--admin-text-subtle)]">Destination</p>
+                          <p className="break-words text-sm text-[var(--admin-text)]">{booking.dropoffLocation || "Not provided"}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <CalendarDays className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                        <div>
+                          <p className="text-xs text-[var(--admin-text-subtle)]">Pickup time</p>
+                          <p className="text-sm text-[var(--admin-text)]">{formatDateTime(booking.pickupDate)}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <Users className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                        <div>
+                          <p className="text-xs text-[var(--admin-text-subtle)]">Passenger</p>
+                          <p className="text-sm text-[var(--admin-text)]">{contact.name} · {booking.passengers ?? 1} passengers</p>
+                          <p className="text-xs text-[var(--admin-text-muted)]">{contact.phone}</p>
+                        </div>
+                      </div>
+                    </div>
 
-            <div>
-              <p className="text-xs text-gray-400">Status</p>
-              <p className="capitalize">{b.status}</p>
-            </div>
-
-            <div>
-              <p className="text-xs text-gray-400 mb-1">Action</p>
-              <select
-                value={b.status}
-                disabled={
-                  b.status === "pending" ||
-                  b.status === "completed" ||
-                  b.status === "cancelled"
-                }
-                onChange={(e) =>
-                  handleStatusChange(b._id, e.target.value)
-                }
-                className={`w-full rounded p-2 border text-sm ${b.status === "pending" ||
-                  b.status === "completed" ||
-                  b.status === "cancelled"
-                  ? "bg-gray-600 text-gray-300 cursor-not-allowed border-gray-600"
-                  : "bg-gray-700 text-white border-gray-500"
-                  }`}
-              >
-                {b.status === "pending" && (
-                  <option value="pending">Awaiting Admin Confirmation</option>
-                )}
-
-                {b.status === "confirmed" && (
-                  <>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="enroute">En Route</option>
-                  </>
-                )}
-
-                {b.status === "enroute" && (
-                  <>
-                    <option value="enroute">En Route</option>
-                    <option value="completed">Completed</option>
-                  </>
-                )}
-
-                {b.status === "completed" && (
-                  <option value="completed">Completed</option>
-                )}
-
-                {b.status === "cancelled" && (
-                  <option value="cancelled">Cancelled</option>
-                )}
-              </select>
-            </div>
+                    <div className="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--admin-border)] pt-4">
+                      <div className="min-w-40 flex-1 sm:max-w-56">
+                        <BookingStatusAction
+                          booking={booking}
+                          updating={updatingId === booking._id}
+                          onStatusChange={handleStatusChange}
+                        />
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <p className="text-sm font-semibold text-[var(--admin-gold)]">
+                          ${Number(booking.pricing?.totalFare ?? booking.totalPrice ?? 0).toFixed(2)}
+                        </p>
+                        <AdminButton
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => openDetails(booking._id)}
+                        >
+                          View details
+                        </AdminButton>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
-        ))}
-      </div>
+        )}
+      </AdminCard>
     </div>
   );
 }
-
-export default DriverDashboard;

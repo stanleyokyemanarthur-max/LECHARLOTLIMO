@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -19,8 +20,14 @@ import {
   writeStoredThemePreference,
 } from "./adminTheme";
 
-const getInitialPreference = () => {
-  if (typeof document !== "undefined") {
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+const getInitialPreference = (storageKey) => {
+  if (
+    storageKey === ADMIN_THEME_STORAGE_KEY &&
+    typeof document !== "undefined"
+  ) {
     const bootstrapPreference =
       document.documentElement.dataset.adminThemePreference;
     if (ADMIN_THEME_PREFERENCES.includes(bootstrapPreference)) {
@@ -30,11 +37,15 @@ const getInitialPreference = () => {
 
   return readStoredThemePreference(
     typeof window !== "undefined" ? window.localStorage : null,
+    storageKey,
   );
 };
 
-const getInitialResolvedTheme = (preference) => {
-  if (typeof document !== "undefined") {
+const getInitialResolvedTheme = (preference, storageKey) => {
+  if (
+    storageKey === ADMIN_THEME_STORAGE_KEY &&
+    typeof document !== "undefined"
+  ) {
     const bootstrapTheme = document.documentElement.dataset.adminTheme;
     if (bootstrapTheme === "light" || bootstrapTheme === "dark") {
       return bootstrapTheme;
@@ -49,13 +60,18 @@ const getInitialResolvedTheme = (preference) => {
   return resolveThemePreference(preference, getSystemPrefersDark(mediaQuery));
 };
 
-export function AdminThemeProvider({ children }) {
-  const [preference, setPreferenceState] = useState(getInitialPreference);
+export function AdminThemeProvider({
+  children,
+  storageKey = ADMIN_THEME_STORAGE_KEY,
+}) {
+  const [preference, setPreferenceState] = useState(() =>
+    getInitialPreference(storageKey),
+  );
   const [resolvedTheme, setResolvedTheme] = useState(() =>
-    getInitialResolvedTheme(preference),
+    getInitialResolvedTheme(preference, storageKey),
   );
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
     const syncTheme = () => {
@@ -68,7 +84,7 @@ export function AdminThemeProvider({ children }) {
     };
 
     syncTheme();
-    writeStoredThemePreference(window.localStorage, preference);
+    writeStoredThemePreference(window.localStorage, preference, storageKey);
 
     if (preference !== "system") return undefined;
 
@@ -79,11 +95,11 @@ export function AdminThemeProvider({ children }) {
 
     mediaQuery.addListener(syncTheme);
     return () => mediaQuery.removeListener(syncTheme);
-  }, [preference]);
+  }, [preference, storageKey]);
 
   useEffect(() => {
     const handleStorage = (event) => {
-      if (event.key !== ADMIN_THEME_STORAGE_KEY) return;
+      if (event.key !== storageKey) return;
       setPreferenceState(normalizeThemePreference(event.newValue));
     };
 
@@ -92,7 +108,7 @@ export function AdminThemeProvider({ children }) {
       window.removeEventListener("storage", handleStorage);
       clearAdminThemeFromDocument(document);
     };
-  }, []);
+  }, [storageKey]);
 
   const setPreference = useCallback((nextPreference) => {
     setPreferenceState(normalizeThemePreference(nextPreference));

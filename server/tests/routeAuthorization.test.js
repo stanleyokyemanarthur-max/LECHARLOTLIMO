@@ -17,6 +17,7 @@ process.env.PAYPAL_CLIENT_SECRET = "dummy_paypal_secret";
 const [
   { default: bookingRoutes },
   { default: paymentRoutes },
+  { default: driverNotificationRoutes },
   { default: paypalRoutes },
   { default: Booking },
   { default: Car },
@@ -25,6 +26,7 @@ const [
 ] = await Promise.all([
   import("../routes/bookingRoutes.js"),
   import("../routes/paymentRoutes.js"),
+  import("../routes/driverNotificationRoutes.js"),
   import("../routes/paypalRoutes.js"),
   import("../models/Booking.js"),
   import("../models/Car.js"),
@@ -87,6 +89,7 @@ before(async () => {
   app.use(express.json());
   app.use("/api/bookings", bookingRoutes);
   app.use("/api/payments", paymentRoutes);
+  app.use("/api/driver/notifications", driverNotificationRoutes);
   app.use("/api/paypal", paypalRoutes);
 
   server = app.listen(0, "127.0.0.1");
@@ -226,6 +229,12 @@ test("unauthenticated PayPal order creation is rejected before provider access",
 
 test("unauthenticated PayPal capture is rejected before provider access", async () => {
   await assertUnauthenticatedRequestIsRejected("/api/paypal/capture-order");
+});
+
+test("unauthenticated driver notification access is rejected before database access", async () => {
+  await assertUnauthenticatedRequestIsRejected("/api/driver/notifications", {
+    method: "GET",
+  });
 });
 
 test("unauthenticated payment verification is rejected before database access", async () => {

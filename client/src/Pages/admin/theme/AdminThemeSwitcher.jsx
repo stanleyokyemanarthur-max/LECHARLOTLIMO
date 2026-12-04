@@ -25,7 +25,7 @@ const themeOptions = [
   },
 ];
 
-export default function AdminThemeSwitcher() {
+export default function AdminThemeSwitcher({ label = "Admin theme" }) {
   const { preference, setPreference } = useAdminTheme();
 
   const items = useMemo(
@@ -45,7 +45,7 @@ export default function AdminThemeSwitcher() {
 
   return (
     <AdminDropdown
-      label="Admin theme"
+      label={label}
       items={items}
       trigger={
         <>

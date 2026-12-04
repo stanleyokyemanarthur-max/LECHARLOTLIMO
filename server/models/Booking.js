@@ -63,6 +63,12 @@ const bookingSchema = new mongoose.Schema(
       default: null,
     },
 
+    driverAssignmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+      select: false,
+    },
+
     driverStatus: {
       type: String,
       enum: [

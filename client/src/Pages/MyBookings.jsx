@@ -1,45 +1,101 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { API_ORIGIN } from "../config/api";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { motion as Motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
+import { CalendarDays, CarFront, MapPin, RefreshCw } from "lucide-react";
+
+import { API_ORIGIN } from "../config/api";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminEmptyState,
+  AdminErrorState,
+  AdminPageHeader,
+} from "./admin/ui";
+import AdminThemeSwitcher from "./admin/theme/AdminThemeSwitcher";
+import { AdminThemeProvider } from "./admin/theme/AdminThemeProvider";
+import {
+  CUSTOMER_THEME_STORAGE_KEY,
+  getUserThemeStorageKey,
+} from "./admin/theme/adminTheme";
+import "./admin/admin-design-system.css";
 
 const API_BASE = API_ORIGIN;
 
-function MyBookings() {
+const formatDate = (value) =>
+  dayjs(value).isValid() ? dayjs(value).format("MMM DD, YYYY h:mm A") : "Date unavailable";
+
+const statusVariant = (status) => {
+  if (["confirmed", "completed"].includes(status)) return "success";
+  if (["pending", "awaiting_payment", "processing"].includes(status)) return "warning";
+  if (status === "enroute") return "info";
+  if (["cancelled", "expired"].includes(status)) return "danger";
+  return "neutral";
+};
+
+const paymentVariant = (paymentStatus) => {
+  if (paymentStatus === "paid") return "success";
+  if (["pending", "awaiting_payment", "processing"].includes(paymentStatus)) return "warning";
+  if (["cancelled", "failed"].includes(paymentStatus)) return "danger";
+  if (paymentStatus === "refunded") return "info";
+  return "neutral";
+};
+
+const bookingGroup = (booking) => {
+  if (booking.status === "completed") return "completed";
+  if (["cancelled", "expired"].includes(booking.status)) return "cancelled";
+  return "upcoming";
+};
+
+function MyBookingsContent() {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [cancelingId, setCancelingId] = useState(null);
+  const [activeGroup, setActiveGroup] = useState("upcoming");
   const navigate = useNavigate();
-
   const { token } = useSelector((state) => state.auth);
 
-  const fetchBookings = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/bookings/my-bookings`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+  const fetchBookings = useCallback(
+    async ({ showLoading = false } = {}) => {
+      if (!token) {
+        setLoading(false);
+        setError("Your customer session is unavailable. Sign in again to continue.");
+        return;
+      }
 
-      const data = await res.json();
-      if (res.ok) setBookings(data || []);
-      else console.error("Error fetching bookings:", data?.message || data);
-    } catch (err) {
-      console.error("Error:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+      if (showLoading) setLoading(true);
+      try {
+        const response = await fetch(`${API_BASE}/api/bookings/my-bookings`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data?.message || data?.error || "Bookings could not be loaded.");
+        }
+        if (!Array.isArray(data)) throw new Error("Unexpected bookings response.");
+        setBookings(data);
+        setError("");
+      } catch (requestError) {
+        setError(requestError.message || "Bookings could not be loaded.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token],
+  );
 
   useEffect(() => {
     if (!token) {
       navigate("/login");
-      return;
+      return undefined;
     }
 
-    fetchBookings();
-    const interval = setInterval(fetchBookings, 30000);
-    return () => clearInterval(interval);
+    fetchBookings({ showLoading: true });
+    const interval = window.setInterval(() => fetchBookings(), 30000);
+    return () => window.clearInterval(interval);
   }, [fetchBookings, token, navigate]);
 
   const cancelBooking = async (id) => {
@@ -47,24 +103,23 @@ function MyBookings() {
 
     setCancelingId(id);
     try {
-      const res = await fetch(`${API_BASE}/api/bookings/${id}/cancel`, {
+      const response = await fetch(`${API_BASE}/api/bookings/${id}/cancel`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      const data = await res.json();
-
-      if (res.ok) {
+      const data = await response.json();
+      if (response.ok) {
         alert("Booking cancelled successfully!");
-        setBookings((prev) =>
-          prev.map((b) => (b._id === id ? { ...b, status: "cancelled" } : b))
+        setBookings((current) =>
+          current.map((booking) =>
+            booking._id === id ? { ...booking, status: "cancelled" } : booking,
+          ),
         );
       } else {
         alert(data?.error || data?.message || "Failed to cancel booking");
       }
-    } catch (err) {
-      console.error("Cancel error:", err);
-      alert("An error occurred while cancelling booking.");
+    } catch (requestError) {
+      alert(requestError.message || "An error occurred while cancelling booking.");
     } finally {
       setCancelingId(null);
     }
@@ -72,248 +127,310 @@ function MyBookings() {
 
   const completePayment = async (bookingId) => {
     try {
-      const res = await fetch(
-        `${API_BASE}/api/payments/create-checkout-session`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ bookingId }),
-        }
-      );
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || "Unable to start payment.");
-      }
-
+      const response = await fetch(`${API_BASE}/api/payments/create-checkout-session`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ bookingId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to start payment.");
       window.location.href = data.url;
-    } catch (err) {
-      console.error(err);
-      alert(err.message);
+    } catch (requestError) {
+      alert(requestError.message || "Unable to start payment.");
     }
   };
 
-  const statusPill = (status) => {
-    switch (status) {
-      case "awaiting_payment":
-        return "text-yellow-300 bg-yellow-400/10 border border-yellow-500/30";
-      case "pending":
-        return "text-yellow-400 bg-yellow-400/10";
-      case "confirmed":
-        return "text-green-400 bg-green-400/10";
-      case "enroute":
-        return "text-blue-400 bg-blue-400/10";
-      case "completed":
-        return "text-gray-300 bg-gray-400/10";
-      case "cancelled":
-        return "text-red-400 bg-red-400/10";
-      default:
-        return "text-gray-300 bg-gray-400/10";
-    }
-  };
-
-  const paymentPill = (paymentStatus) => {
-    switch (paymentStatus) {
-      case "paid":
-        return "text-green-300 bg-green-400/10 border border-green-500/30";
-      case "pending":
-        return "text-yellow-300 bg-yellow-400/10 border border-yellow-500/30";
-      case "refunded":
-        return "text-purple-300 bg-purple-400/10 border border-purple-500/30";
-      case "cancelled":
-        return "text-red-300 bg-red-400/10 border border-red-500/30";
-      default:
-        return "text-gray-300 bg-gray-400/10 border border-gray-500/30";
-    }
-  };
-
-  const stateLine = (b) => {
-    const pay = b.paymentStatus || "pending";
-
-    if (b.status !== "pending") return null;
-
-    if (b.freeReason === "reward") return "Free (Reward) — awaiting confirmation";
-    if (b.freeReason === "admin") return "Free (Admin) — awaiting confirmation";
-    if (b.freeReason) return "Free booking — awaiting confirmation";
-
-    if (pay === "paid") return "Paid — awaiting confirmation";
-    if (pay === "awaiting_payment") return "Awaiting payment — booking not confirmed";
-    if (pay === "processing") return "Payment processing — booking not confirmed";
-    if (pay === "failed") return "Payment failed — booking not confirmed";
-    if (pay === "pending") return "Payment pending — booking not confirmed";
-
+  const stateLine = (booking) => {
+    const paymentStatus = booking.paymentStatus || "pending";
+    if (booking.status !== "pending") return null;
+    if (booking.freeReason === "reward") return "Free (Reward) — awaiting confirmation";
+    if (booking.freeReason === "admin") return "Free (Admin) — awaiting confirmation";
+    if (booking.freeReason) return "Free booking — awaiting confirmation";
+    if (paymentStatus === "paid") return "Paid — awaiting confirmation";
+    if (paymentStatus === "awaiting_payment") return "Awaiting payment — booking not confirmed";
+    if (paymentStatus === "processing") return "Payment processing — booking not confirmed";
+    if (paymentStatus === "failed") return "Payment failed — booking not confirmed";
+    if (paymentStatus === "pending") return "Payment pending — booking not confirmed";
     return "Pending — booking not confirmed";
   };
 
-  const canCancel = (b) => {
-    const pay = b.paymentStatus || "pending";
-    return b.status === "pending" && pay !== "paid" && b.isPaid !== true;
+  const canCancel = (booking) => {
+    const paymentStatus = booking.paymentStatus || "pending";
+    return booking.status === "pending" && paymentStatus !== "paid" && booking.isPaid !== true;
   };
+
+  const groupCounts = useMemo(
+    () => ({
+      upcoming: bookings.filter((booking) => bookingGroup(booking) === "upcoming").length,
+      completed: bookings.filter((booking) => bookingGroup(booking) === "completed").length,
+      cancelled: bookings.filter((booking) => bookingGroup(booking) === "cancelled").length,
+    }),
+    [bookings],
+  );
+  const visibleBookings = useMemo(
+    () =>
+      bookings
+        .filter((booking) => bookingGroup(booking) === activeGroup)
+        .sort(
+          (a, b) =>
+            new Date(a.pickupDate).getTime() - new Date(b.pickupDate).getTime(),
+        ),
+    [activeGroup, bookings],
+  );
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center h-[70vh] text-white">
-        Loading your bookings...
-      </div>
-    );
-  }
-
-  if (!bookings.length) {
-    return (
-      <div className="flex flex-col justify-center items-center h-[70vh] text-gray-300 px-4 text-center">
-        <p className="text-lg">You have no bookings yet.</p>
-        <button
-          onClick={() => navigate("/fleet")}
-          className="mt-4 bg-[#D4AF37] text-white px-5 py-2 rounded-xl hover:bg-[#1f1c01c5] transition w-full sm:w-auto"
-        >
-          Browse Cars
-        </button>
+      <div className="admin-app mt-20 px-4 py-10 sm:px-8" role="status">
+        <div className="mx-auto max-w-7xl">
+          <p className="mb-6 text-[var(--admin-text-muted)]">Loading your bookings…</p>
+          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((item) => (
+              <div key={item} className="h-72 animate-pulse rounded-xl border border-[var(--admin-border)] bg-[var(--admin-surface)]" />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen mt-20 bg-[#121212] text-white font-sans px-4 sm:px-8 lg:px-[10%] py-10 sm:py-14">
-      <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold pb-8 sm:pb-10 font-bricolage text-center">
-        My Bookings
-      </h1>
+    <div className="admin-app mt-20 min-h-screen px-4 py-8 sm:px-8 sm:py-12 lg:px-[8%]">
+      <div className="mx-auto max-w-7xl">
+        <AdminPageHeader
+          eyebrow="Your journeys"
+          title="My bookings"
+          description="Review upcoming rides, trip details, and the status of your reservations."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <AdminButton
+                variant="secondary"
+                leftIcon={<RefreshCw size={15} />}
+                onClick={() => fetchBookings({ showLoading: true })}
+              >
+                Refresh
+              </AdminButton>
+              <AdminThemeSwitcher label="Customer theme" />
+            </div>
+          }
+        />
 
-      <div className="grid gap-6 sm:gap-8 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
-        {bookings.map((booking, index) => {
-          const pay = booking.paymentStatus || "pending";
-          const line = stateLine(booking);
+        {error && bookings.length > 0 && (
+          <AdminErrorState
+            title="Bookings may be out of date"
+            description={error}
+            onRetry={() => fetchBookings({ showLoading: true })}
+            className="mb-6"
+          />
+        )}
+        {error && bookings.length === 0 && (
+          <AdminErrorState
+            title="Bookings could not be loaded"
+            description={error}
+            onRetry={() => fetchBookings({ showLoading: true })}
+            className="mb-6"
+          />
+        )}
 
-          return (
-            <Motion.div
-              key={booking._id || index}
-              initial={{ opacity: 0, y: 40 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4, delay: index * 0.08 }}
-              className="bg-[#1a1a1a] rounded-2xl shadow-lg overflow-hidden border border-[#2a2a2a] hover:border-[#d8c305c5]/40 transition-all duration-300"
+        {bookings.length === 0 ? (
+          !error && (
+            <AdminCard>
+              <AdminEmptyState
+                title="You have no bookings yet"
+                description="Explore the fleet and plan your next journey with Le Charlot."
+                icon={CarFront}
+                action={
+                  <AdminButton onClick={() => navigate("/fleet")}>
+                    Browse vehicles
+                  </AdminButton>
+                }
+              />
+            </AdminCard>
+          )
+        ) : (
+          <>
+            <nav
+              aria-label="Booking status filters"
+              className="mb-6 flex flex-wrap gap-2"
             >
-              {/* IMAGE */}
-              <div className="relative">
-                <img
-                  src={booking.carSnapshot?.image || booking.car?.image}
-                  className="w-full h-44 sm:h-52 object-cover"
+              {[
+                { id: "upcoming", label: "Upcoming" },
+                { id: "completed", label: "Completed" },
+                { id: "cancelled", label: "Cancelled / expired" },
+              ].map((group) => (
+                <button
+                  type="button"
+                  key={group.id}
+                  aria-pressed={activeGroup === group.id}
+                  onClick={() => setActiveGroup(group.id)}
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium transition ${
+                    activeGroup === group.id
+                      ? "border-[var(--admin-gold-border)] bg-[var(--admin-gold-soft)] text-[var(--admin-gold-strong)]"
+                      : "border-[var(--admin-border)] bg-[var(--admin-surface)] text-[var(--admin-text-muted)] hover:bg-[var(--admin-surface-hover)]"
+                  }`}
+                >
+                  {group.label}
+                  <span className="text-xs opacity-75">{groupCounts[group.id]}</span>
+                </button>
+              ))}
+            </nav>
+
+            {visibleBookings.length === 0 ? (
+              <AdminCard>
+                <AdminEmptyState
+                  title={`No ${activeGroup === "cancelled" ? "cancelled or expired" : activeGroup} bookings`}
+                  description="Bookings in this category will appear here."
+                  icon={CalendarDays}
                 />
-
-                <div className="absolute top-3 right-3 flex flex-col gap-2 items-end">
-                  <span className={`px-2 sm:px-3 py-1 text-xs sm:text-sm rounded-full capitalize ${statusPill(booking.status)}`}>
-                    {(booking.status || "pending").replace(/_/g, " ")}
-                  </span>
-
-                  <span className={`px-2 sm:px-3 py-1 text-[10px] sm:text-xs rounded-full capitalize ${paymentPill(pay)}`}>
-                    {pay.replace(/_/g, " ")}
-                  </span>
-                </div>
-              </div>
-
-              {/* CONTENT */}
-              <div className="p-4 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:justify-between gap-2">
-                  <h2 className="text-lg sm:text-2xl font-bold">
-                    {booking.carSnapshot?.name || booking.car?.name}
-                  </h2>
-                  <p className="text-sm text-gray-400">
-                    {booking.carSnapshot?.type || booking.car?.type}
-                  </p>
-                </div>
-
-                {line && (
-                  <div className="text-xs sm:text-sm px-3 py-2 rounded-xl bg-[#0f0f0f] border border-[#2a2a2a] text-[#D4AF37]">
-                    {line}
-                  </div>
-                )}
-
-                <div className="text-gray-300 text-sm space-y-2 break-words">
-                   <p>
-                    <span className="text-gray-500">Trip:</span>{" "}
-                    {booking.tripType === "roundTrip"
-                      ? "Round Trip"
-                      : "One Way"}
-                  </p>
-                  <p><span className="text-gray-500">Pickup:</span> {booking.pickupLocation}</p>
-                 
-                  <p><span className="text-gray-500">Dropoff:</span> {booking.dropoffLocation}</p>
-                  <p>
-                    <span className="text-gray-500">Pickup:</span>{" "}
-                    {dayjs(booking.pickupDate).format("MMM DD, YYYY h:mm A")}
-                  </p>
-                  {booking.tripType === "roundTrip" &&
-                    booking.returnTrip && (
-                      <>
-                        <hr className="border-[#2a2a2a] my-3" />
-
-                        <p>
-                          <span className="text-gray-500">
-                            Return Pickup:
-                          </span>{" "}
-                          {booking.returnTrip.pickupLocation}
-                        </p>
-
-                        <p>
-                          <span className="text-gray-500">
-                            Return Dropoff:
-                          </span>{" "}
-                          {booking.returnTrip.dropoffLocation}
-                        </p>
-
-                        <p>
-                          <span className="text-gray-500">
-                            Return Date:
-                          </span>{" "}
-                          {dayjs(
-                            booking.returnTrip.pickupDate
-                          ).format("MMM DD, YYYY h:mm A")}
-                        </p>
-                      </>
-                    )}
-
-                  <p className="font-semibold text-base sm:text-lg">
-                    Total:{" "}
-                    <span className="text-[#D4AF37]">
-                      ${Number(
-                        booking.pricing?.totalFare ??
-                        booking.totalPrice ??
-                        0
-                      ).toFixed(2)}
-                    </span>
-                  </p>
-                </div>
-
-                {/* BUTTONS */}
-                {booking.status === "pending" &&
-                  booking.paymentStatus === "awaiting_payment" &&
-                  booking.isPaid !== true && (
-                    <button
-                      onClick={() => completePayment(booking._id)}
-                      className="w-full py-2 rounded-xl bg-[#D4AF37] text-black font-bold"
+              </AdminCard>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {visibleBookings.map((booking, index) => {
+                  const paymentStatus = booking.paymentStatus || "pending";
+                  const message = stateLine(booking);
+                  const vehicleName =
+                    booking.carSnapshot?.name || booking.car?.name || "Vehicle";
+                  const image = booking.carSnapshot?.image || booking.car?.image;
+                  return (
+                    <Motion.div
+                      key={booking._id || index}
+                      initial={{ opacity: 0, y: 18 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.3, delay: Math.min(index * 0.04, 0.2) }}
                     >
-                      Complete Payment
-                    </button>
-                  )}
+                      <AdminCard flush className="h-full overflow-hidden">
+                        {image && (
+                          <img
+                            src={image}
+                            alt={vehicleName}
+                            className="h-44 w-full object-cover"
+                            loading="lazy"
+                          />
+                        )}
+                        <div className="admin-card__body space-y-4">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-xs uppercase tracking-[0.12em] text-[var(--admin-text-subtle)]">
+                                {booking.bookingNumber || "Reservation"}
+                              </p>
+                              <h2 className="mt-1 break-words text-lg font-semibold text-[var(--admin-text)]">
+                                {vehicleName}
+                              </h2>
+                              {(booking.carSnapshot?.type || booking.car?.type) && (
+                                <p className="mt-1 text-sm text-[var(--admin-text-muted)]">
+                                  {booking.carSnapshot?.type || booking.car?.type}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-2">
+                              <AdminBadge variant={statusVariant(booking.status)} dot>
+                                {(booking.status || "pending").replace(/_/g, " ")}
+                              </AdminBadge>
+                              <AdminBadge variant={paymentVariant(paymentStatus)}>
+                                {paymentStatus.replace(/_/g, " ")}
+                              </AdminBadge>
+                            </div>
+                          </div>
 
-                {canCancel(booking) && (
-                  <button
-                    onClick={() => cancelBooking(booking._id)}
-                    disabled={cancelingId === booking._id}
-                    className="w-full py-2 bg-red-600/80 rounded-xl font-semibold"
-                  >
-                    {cancelingId === booking._id ? "Cancelling..." : "Cancel Booking"}
-                  </button>
-                )}
+                          {message && (
+                            <p className="rounded-lg border border-[var(--admin-gold-border)] bg-[var(--admin-gold-soft)] px-3 py-2 text-sm text-[var(--admin-gold-strong)]">
+                              {message}
+                            </p>
+                          )}
+
+                          <div className="space-y-3 text-sm">
+                            <div className="flex items-start gap-2">
+                              <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                              <p className="break-words text-[var(--admin-text-muted)]">
+                                <span className="text-[var(--admin-text-subtle)]">Pickup · </span>
+                                {booking.pickupLocation}
+                              </p>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                              <p className="break-words text-[var(--admin-text-muted)]">
+                                <span className="text-[var(--admin-text-subtle)]">Destination · </span>
+                                {booking.dropoffLocation}
+                              </p>
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <CalendarDays className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
+                              <p className="text-[var(--admin-text-muted)]">
+                                {formatDate(booking.pickupDate)}
+                              </p>
+                            </div>
+                            <p className="text-[var(--admin-text-muted)]">
+                              {booking.tripType === "roundTrip" ? "Round trip" : "One way"}
+                              {booking.passengers ? ` · ${booking.passengers} passengers` : ""}
+                            </p>
+                          </div>
+
+                          {booking.tripType === "roundTrip" && booking.returnTrip && (
+                            <div className="rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-muted)] p-3 text-sm">
+                              <p className="font-medium text-[var(--admin-text)]">Return trip</p>
+                              <p className="mt-1 break-words text-[var(--admin-text-muted)]">
+                                {booking.returnTrip.pickupLocation} → {booking.returnTrip.dropoffLocation}
+                              </p>
+                              <p className="mt-1 text-[var(--admin-text-muted)]">
+                                {formatDate(booking.returnTrip.pickupDate)}
+                              </p>
+                            </div>
+                          )}
+
+                          <p className="border-t border-[var(--admin-border)] pt-4 text-lg font-semibold text-[var(--admin-text)]">
+                            Total{" "}
+                            <span className="text-[var(--admin-gold)]">
+                              ${Number(booking.pricing?.totalFare ?? booking.totalPrice ?? 0).toFixed(2)}
+                            </span>
+                          </p>
+
+                          <div className="space-y-2">
+                            {booking.status === "pending" &&
+                              booking.paymentStatus === "awaiting_payment" &&
+                              booking.isPaid !== true && (
+                                <AdminButton
+                                  variant="primary"
+                                  className="admin-button--block"
+                                  onClick={() => completePayment(booking._id)}
+                                >
+                                  Complete payment
+                                </AdminButton>
+                              )}
+                            {canCancel(booking) && (
+                              <AdminButton
+                                variant="danger"
+                                className="admin-button--block"
+                                loading={cancelingId === booking._id}
+                                disabled={cancelingId === booking._id}
+                                onClick={() => cancelBooking(booking._id)}
+                              >
+                                Cancel booking
+                              </AdminButton>
+                            )}
+                          </div>
+                        </div>
+                      </AdminCard>
+                    </Motion.div>
+                  );
+                })}
               </div>
-            </Motion.div>
-          );
-        })}
+            )}
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-export default MyBookings;
+export default function MyBookings() {
+  const userId = useSelector((state) => state.auth.userInfo?._id);
+  const storageKey = getUserThemeStorageKey(CUSTOMER_THEME_STORAGE_KEY, userId);
+
+  return (
+    <AdminThemeProvider key={storageKey} storageKey={storageKey}>
+      <MyBookingsContent />
+    </AdminThemeProvider>
+  );
+}

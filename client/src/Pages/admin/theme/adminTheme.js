@@ -1,4 +1,9 @@
 export const ADMIN_THEME_STORAGE_KEY = "le-charlot-admin-theme";
+export const DRIVER_THEME_STORAGE_KEY = "le-charlot-driver-theme";
+export const CUSTOMER_THEME_STORAGE_KEY = "le-charlot-customer-theme";
+
+export const getUserThemeStorageKey = (roleStorageKey, userId) =>
+  userId ? `${roleStorageKey}:${userId}` : roleStorageKey;
 
 export const ADMIN_THEME_PREFERENCES = Object.freeze([
   "light",
@@ -17,17 +22,24 @@ export const resolveThemePreference = (preference, systemPrefersDark = false) =>
 
 export const getSystemPrefersDark = (mediaQuery) => Boolean(mediaQuery?.matches);
 
-export const readStoredThemePreference = (storage) => {
+export const readStoredThemePreference = (
+  storage,
+  storageKey = ADMIN_THEME_STORAGE_KEY,
+) => {
   try {
-    return normalizeThemePreference(storage?.getItem(ADMIN_THEME_STORAGE_KEY));
+    return normalizeThemePreference(storage?.getItem(storageKey));
   } catch {
     return "system";
   }
 };
 
-export const writeStoredThemePreference = (storage, preference) => {
+export const writeStoredThemePreference = (
+  storage,
+  preference,
+  storageKey = ADMIN_THEME_STORAGE_KEY,
+) => {
   try {
-    storage?.setItem(ADMIN_THEME_STORAGE_KEY, normalizeThemePreference(preference));
+    storage?.setItem(storageKey, normalizeThemePreference(preference));
     return true;
   } catch {
     return false;

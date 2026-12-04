@@ -144,6 +144,11 @@ export const customerOnly = (req, res, next) => {
   return res.status(403).json({ message: "Customer account required" });
 };
 
+export const driverOnly = (req, res, next) => {
+  if (req.user && req.user.role === "driver") return next();
+  return res.status(403).json({ message: "Driver account required" });
+};
+
 export const registeredCustomerOrGuest = (req, res, next) => {
   if (req.user?.role === "customer" || req.guestBooking) return next();
   return res.status(403).json({ message: "Customer account or guest access required" });

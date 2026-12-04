@@ -37,6 +37,7 @@ import {
   releaseRewardForBooking,
 } from "../services/rewardLifecycle.js";
 import { resolveBookingFinancialState } from "../services/resolveBookingFinancialState.js";
+import { persistDriverAssignment } from "../services/driverNotifications.js";
 /* 
 ==============================
  🧾 CREATE BOOKING (customer or guest)
@@ -508,6 +509,7 @@ export const assignDriver = async (req, res) => {
     const booking = await Booking.findById(req.params.id)
       .populate("user")
       .populate("car")
+      .select("+driverAssignmentId")
       .session(session);
 
     if (!booking) return res.status(404).json({ error: "Booking not found" });
@@ -516,6 +518,7 @@ export const assignDriver = async (req, res) => {
       await session.withTransaction(async () => {
         booking.driver = null;
         booking.driverStatus = "unassigned";
+        booking.driverAssignmentId = null;
         await booking.save({ session });
       });
 
@@ -537,10 +540,20 @@ export const assignDriver = async (req, res) => {
     if (driver.role !== "driver") return res.status(400).json({ error: "User is not a driver" });
     if (driver.status !== "active") return res.status(400).json({ error: "Driver is not active" });
 
+    const sameDriver = booking.driver?.toString() === driver._id.toString();
+    const hasAssignmentEvent = sameDriver && Boolean(booking.driverAssignmentId);
+    const assignmentId = hasAssignmentEvent
+      ? booking.driverAssignmentId
+      : new mongoose.Types.ObjectId();
+
     await session.withTransaction(async () => {
-      booking.driver = driver._id;
-      booking.driverStatus = "assigned";
-      await booking.save({ session });
+      await persistDriverAssignment({
+        booking,
+        driver,
+        assignmentId,
+        isNewAssignment: !hasAssignmentEvent,
+        session,
+      });
     });
 
     const updated = await Booking.findById(booking._id)

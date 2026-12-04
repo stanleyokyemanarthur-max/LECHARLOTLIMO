@@ -21,6 +21,8 @@ let publicPageMetadata;
 let outputDirectory;
 let servicesData;
 let SelectCar;
+let DriverDashboard;
+let MyBookings;
 
 before(async () => {
   viteServer = await createServer({
@@ -40,6 +42,12 @@ before(async () => {
   ({ createPublicStore } = await viteServer.ssrLoadModule("/src/redux/store.js"));
   ({ fetchUserFromToken } = await viteServer.ssrLoadModule("/src/slices/authSlice.js"));
   ({ default: SelectCar } = await viteServer.ssrLoadModule("/src/Pages/SelectCar.jsx"));
+  ({ default: DriverDashboard } = await viteServer.ssrLoadModule(
+    "/src/Pages/driver/DriverDashboard.jsx",
+  ));
+  ({ default: MyBookings } = await viteServer.ssrLoadModule(
+    "/src/Pages/MyBookings.jsx",
+  ));
 
   const [{ default: serviceEntries }, { default: chauffeurData }, { default: fleetData }] =
     await Promise.all([
@@ -101,6 +109,39 @@ test("vehicle selection shows a status while booking state is being restored", (
   );
 
   assert.match(markup, /Restoring your reservation details/);
+});
+
+test("driver dashboard renders a clear loading state without exposing booking data", () => {
+  const markup = renderToString(
+    createElement(
+      Provider,
+      { store: createPublicStore() },
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/driver/dashboard"] },
+        createElement(DriverDashboard),
+      ),
+    ),
+  );
+
+  assert.match(markup, /Loading your ride assignments/);
+});
+
+test("customer bookings renders a themed loading state before private data loads", () => {
+  const markup = renderToString(
+    createElement(
+      Provider,
+      { store: createPublicStore() },
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/my-bookings"] },
+        createElement(MyBookings),
+      ),
+    ),
+  );
+
+  assert.match(markup, /Loading your bookings/);
+  assert.doesNotMatch(markup, /customer@example\.test|Passenger Name/);
 });
 
 test("existing token restoration validates and stores the authenticated user", async () => {
