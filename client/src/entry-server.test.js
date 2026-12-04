@@ -250,7 +250,10 @@ test("Vercel rewrites preserve known SPA routes without a catch-all", async () =
   const sources = config.rewrites.map(({ source }) => source);
 
   assert.equal(config.cleanUrls, true);
-  assert.ok(sources.includes("/reserve"));
+  assert.ok(config.rewrites.every(({ destination }) => destination === "/spa"));
+  for (const route of ["/reserve", "/select-car", "/final-details"]) {
+    assert.ok(sources.includes(route), `${route} must load through the SPA shell`);
+  }
   assert.ok(sources.includes("/car/:id"));
   assert.ok(sources.includes("/reset-password/:token"));
   assert.ok(sources.includes("/admin/dashboard"));
