@@ -177,10 +177,10 @@ export default function GoogleReviews() {
           <h2 id="client-reviews-title" className="text-3xl md:text-4xl font-medium">
             Reviews, shared with care
           </h2>
-          <p className="text-[#CFC7B2] mt-4 max-w-xl mx-auto text-sm leading-relaxed">
+          {/* <p className="text-[#CFC7B2] mt-4 max-w-xl mx-auto text-sm leading-relaxed">
             {data?.message ||
               "Google Business Profile reviews are not connected yet. Verified customer feedback will appear here once the integration is authorized."}
-          </p>
+          </p> */}
         </div>
 
         <div className="max-w-2xl mx-auto grid gap-6 items-center text-center md:text-left">
