@@ -19,10 +19,12 @@ import adminBroadcastRoutes from "./routes/adminBroadcastRoutes.js";
 import rewardRoutes from "./routes/rewardRoutes.js";
 import adminRewardsRoutes from "./routes/adminRewardsRoute.js";
 import adminMilestoneRoutes from "./routes/adminMilestone.routes.js";
+import reviewRoutes from "./routes/reviewRoutes.js"; // Google Business Profile reviews
 // Jobs
 import { birthdayRewardJob } from "./jobs/birthdayRewards.js";
 import { expireRewardsJob } from "./jobs/expireRewards.js";
 import { rewardCleanupJob } from "./jobs/rewardCleanup.js";
+import { startGoogleReviewsRefreshJob } from "./jobs/refreshGoogleReviews.js";
 import paypalRoutes from "./routes/paypalRoutes.js"; // Import PayPal routes
 import "./jobs/index.js"; // to start the booking expiration job
 
@@ -37,6 +39,7 @@ const startServer = async () => {
     await birthdayRewardJob(); // run immediately on startup
     expireRewardsJob();         // scheduled inside job file
     rewardCleanupJob();         // scheduled inside job file
+    startGoogleReviewsRefreshJob(); // scheduled inside job file (no-op if credentials missing)
 
     // 3️⃣ Initialize Express
     const app = express();
@@ -81,6 +84,7 @@ const startServer = async () => {
     app.use("/api/admin", adminRewardsRoutes);
     app.use("/api/admin/milestones", adminMilestoneRoutes);
     app.use("/api/paypal", paypalRoutes); // Add PayPal routes
+    app.use("/api/reviews", reviewRoutes); // Google Business Profile reviews (public read-only)
 
     // Root route
     app.get("/", (req, res) =>

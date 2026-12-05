@@ -7,6 +7,7 @@ import { Autoplay, EffectFade } from "swiper/modules";
 import "react-datepicker/dist/react-datepicker.css";
 import { useNavigate } from 'react-router-dom';
 import LandingFleetSection from '../Components/LandingFleetSection';
+import GoogleReviews from '../Components/GoogleReviews';
 import "swiper/css/effect-fade";
 import ChauffeurServices from '../Components/ChauffeurServices';
 import EliteMembership from '../Components/EliteMembership';
@@ -548,33 +549,7 @@ function Index() {
 
 
       {/* Reviews */}
-      <section
-        className="testimonials lc-testimonials lg:px-[12%] px-[8%] py-[50px] lg:py-[90px]"
-        aria-labelledby="client-reviews-title"
-      >
-        <div className="testimonials-content mb-12 text-center text-white">
-          <p className="uppercase text-sm tracking-[0.3em] rolex-gold-text mb-3">
-            Client feedback
-          </p>
-          <h2 id="client-reviews-title" className="text-3xl md:text-4xl font-medium">
-            Reviews, shared with care
-          </h2>
-        </div>
-        <div className="lc-review-placeholder">
-          <h3>Verified reviews are not connected yet</h3>
-          <p>
-            We do not currently have a verified review source connected to this page. Customer
-            feedback will be shared here only when its source and attribution can be confirmed.
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate("/contact")}
-            className="btn btn-gold btn--hero mt-6 min-h-12 px-6 text-sm"
-          >
-            Contact our team
-          </button>
-        </div>
-      </section>
+      <GoogleReviews />
       {/* <div className="blog lg:px-[12%] px-[8%] py-[50px] lg:py-[90px]">
      
         <div className="blog-content mb-20 text-center text-white">
