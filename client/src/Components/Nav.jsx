@@ -131,16 +131,15 @@ function Nav() {
 
           {!userInfo ? (
             <li>
-              {/* Rolex metallic login button */}
+              {/* Prominent BOOK NOW button */}
               <NavLink
-                to="/login"
+                to="/reserve"
                 onClick={closeMobile}
-                className="text-sm font-semibold uppercase px-4 py-2 rounded-full transition-all duration-300 border border-white/10
-                           text-[#111] shadow-lg
-                           btn btn-gold btn--hero
-                           hover:brightness-105"
+                className="text-sm font-bold uppercase px-6 py-3 rounded-full transition-all duration-300
+                           bg-[#D4AF37] text-black shadow-lg border border-[#D4AF37]
+                           hover:bg-white hover:text-black hover:border-white"
               >
-                Login
+                Book Now
               </NavLink>
             </li>
           ) : (
