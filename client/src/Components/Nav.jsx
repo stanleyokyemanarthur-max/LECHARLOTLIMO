@@ -135,9 +135,7 @@ function Nav() {
               <NavLink
                 to="/reserve"
                 onClick={closeMobile}
-                className="text-sm font-bold uppercase px-6 py-3 rounded-full transition-all duration-300
-                           bg-[#D4AF37] text-black shadow-lg border border-[#D4AF37]
-                           hover:bg-white hover:text-black hover:border-white"
+                className="btn btn-gold btn--hero text-sm font-bold uppercase rounded-full"
               >
                 Book Now
               </NavLink>

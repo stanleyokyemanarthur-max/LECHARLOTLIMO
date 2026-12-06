@@ -195,10 +195,17 @@
   .lc-site-footer__main {
     grid-template-columns: minmax(0, 1fr);
     gap: 2rem;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .lc-site-footer__contact {
+    justify-items: center;
   }
 
   .lc-site-footer__brand img {
     height: 4.75rem;
+    object-position: center center;
   }
 }
 
@@ -510,6 +517,8 @@ h1, h2, h3, h4 {
     left: 0;
     width: 100%;
     flex-direction: column;
+    align-items: center;
+    text-align: center;
     gap: 0.25rem;
     border-bottom: 1px solid var(--lc-line, rgba(243, 239, 230, 0.13));
     background: rgba(11, 11, 10, 0.98);
