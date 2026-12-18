@@ -170,6 +170,12 @@ function RideDetails({ booking, onClose, updating, onStatusChange }) {
             <dd className="text-sm text-[var(--admin-text-muted)]">{contact.phone}</dd>
           </div>
           <div>
+            <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Service</dt>
+            <dd className="mt-1 font-medium text-[var(--admin-text)]">
+              {booking.serviceLabel || formatStatus(booking.serviceType || "general")}
+            </dd>
+          </div>
+          <div>
             <dt className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Vehicle</dt>
             <dd className="mt-1 font-medium text-[var(--admin-text)]">
               {booking.car?.name || booking.carSnapshot?.name || "Vehicle"}
@@ -199,6 +205,14 @@ function RideDetails({ booking, onClose, updating, onStatusChange }) {
           </div>
         </dl>
       </div>
+      {booking.specialRequests && (
+        <div className="mt-6 rounded-lg border border-[var(--admin-border)] bg-[var(--admin-surface-muted)] p-4">
+          <p className="text-xs uppercase tracking-wide text-[var(--admin-text-subtle)]">Special requests</p>
+          <p className="mt-2 whitespace-pre-line text-sm text-[var(--admin-text)]">
+            {booking.specialRequests}
+          </p>
+        </div>
+      )}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--admin-border)] pt-4">
         <AdminBadge variant={statusVariant(booking.status)} dot>
           {formatStatus(booking.status)}

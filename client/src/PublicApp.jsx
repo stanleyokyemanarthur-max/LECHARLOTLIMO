@@ -20,6 +20,8 @@ import Services from "./Pages/Services.jsx";
 import ServiceDetails from "./Pages/ServiceDetails.jsx";
 import FleetPage from "./Pages/FleetPage.jsx";
 import FleetDetails from "./Pages/FleetDetails.jsx";
+import QuotePage from "./Pages/QuotePage.jsx";
+import Policies from "./Pages/Policies.jsx";
 
 function RestorePublicSession() {
   const dispatch = useDispatch();
@@ -66,6 +68,8 @@ export function PublicAppRoutes({ renderYear }) {
         <Route path="/service/:slug" element={<ServiceDetails />} />
         <Route path="/fleet" element={<FleetPage />} />
         <Route path="/fleet/:slug" element={<FleetDetails />} />
+        <Route path="/quote" element={<QuotePage />} />
+        <Route path="/policies" element={<Policies />} />
         <Route path="*" element={<SpaHandoff />} />
       </Routes>
       <Footer year={renderYear} />

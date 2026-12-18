@@ -1,8 +1,8 @@
 
 import React, { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, Link } from "react-router-dom";
 import fleetData from "../data/fleetData.js";
-import { motion as Motion, AnimatePresence } from "framer-motion";
+import { motion as Motion, useReducedMotion } from "framer-motion";
 import {
   ChevronRight,
   Plus,
@@ -224,20 +224,14 @@ function AutoSlideGallery({ images = [], vehicleName }) {
 
   return (
     <div className="relative mt-0 h-[320px] w-full overflow-hidden rounded-2xl bg-[#111] md:h-[420px]">
-      <AnimatePresence mode="wait">
-        <Motion.img
-          key={images[current]}
-          src={images[current]}
-          alt={`${vehicleName} interior or exterior view ${current + 1}`}
-          loading="lazy"
-          decoding="async"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.5, ease: "easeInOut" }}
-          className="absolute h-full w-full object-cover"
-        />
-      </AnimatePresence>
+      <img
+        key={images[current]}
+        src={images[current]}
+        alt={`${vehicleName} interior or exterior view ${current + 1}`}
+        loading="lazy"
+        decoding="async"
+        className="absolute h-full w-full object-cover"
+      />
 
       {images.length > 1 && (
         <div
@@ -351,6 +345,15 @@ export default function FleetDetails() {
 
   // Hooks must run before any conditional return.
   useVehiclePageMetadata(fleet);
+
+  const prefersReducedMotion = useReducedMotion();
+  const [motionReady, setMotionReady] = useState(false);
+
+  useEffect(() => {
+    if (!prefersReducedMotion) setMotionReady(true);
+  }, [prefersReducedMotion]);
+
+  const enableReveal = motionReady && !prefersReducedMotion;
 
   const faqs = [
     {
@@ -485,11 +488,12 @@ export default function FleetDetails() {
         >
           <div className="w-full md:w-1/2">
             <Motion.img
+              key={enableReveal ? "main-image-reveal" : "main-image-static"}
               src={fleet.mainImage}
               alt={`${fleet.name} chauffeur vehicle`}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
+              initial={enableReveal ? { opacity: 0, y: 20 } : false}
+              animate={enableReveal ? { opacity: 1, y: 0 } : undefined}
+              transition={enableReveal ? { duration: 0.5 } : undefined}
               loading="eager"
               fetchPriority="high"
               decoding="async"
@@ -506,14 +510,19 @@ export default function FleetDetails() {
         </section>
 
         {/* Reservation action */}
-        <div className="mx-auto mt-8 max-w-7xl">
-          <button
-            type="button"
-            onClick={() => navigate("/reserve")}
+        <div className="mx-auto mt-8 flex max-w-7xl flex-wrap gap-3">
+          <Link
+            to={`/reserve?vehicle=${encodeURIComponent(fleet.name)}`}
             className="lc-button min-h-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
           >
             Reserve this vehicle <span aria-hidden="true">↗</span>
-          </button>
+          </Link>
+          <Link
+            to="/quote"
+            className="lc-button lc-button--outline min-h-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
+          >
+            Request a quote
+          </Link>
         </div>
 
         {/* Vehicle information */}
@@ -617,14 +626,15 @@ export default function FleetDetails() {
 
         <div className="flex-1">
           <Motion.img
+            key={enableReveal ? "cta-image-reveal" : "cta-image-static"}
             src="/images/Flying.jpg"
             alt="Chauffeur transportation for airport and private travel"
             loading="lazy"
             decoding="async"
-            initial={{ opacity: 0, x: 30 }}
-            whileInView={{ opacity: 1, x: 0 }}
+            initial={enableReveal ? { opacity: 0, x: 30 } : false}
+            whileInView={enableReveal ? { opacity: 1, x: 0 } : undefined}
             viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
+            transition={enableReveal ? { duration: 0.6 } : undefined}
             className="w-full rounded-2xl object-cover shadow-xl"
           />
         </div>

@@ -11,6 +11,7 @@ import {
 } from "../services/bookingDeadlines.js";
 import { recordVerifiedPayment } from "../services/paymentFinalization.js";
 import { sendPaymentNotifications } from "../services/paymentNotifications.js";
+import { notifyPaymentFailed } from "../services/bookingNotifications.js";
 
 const PAYPAL_CURRENCY = "USD";
 const PAYPAL_CAPTURE_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
@@ -533,6 +534,20 @@ export const capturePayPalOrder = async (req, res) => {
       bookingId: req.body?.bookingId,
       orderID: req.body?.orderID,
     });
+
+    if (req.body?.bookingId && process.env.NODE_ENV !== "test") {
+      try {
+        const failedBooking = await Booking.findById(req.body.bookingId)
+          .populate("user", "name email phone");
+        if (failedBooking) {
+          await notifyPaymentFailed(failedBooking, {
+            reason: "PayPal reported that the payment did not complete.",
+          });
+        }
+      } catch (notifyError) {
+        console.error("PayPal failure notification error:", notifyError.message);
+      }
+    }
 
     return res.status(err.statusCode || 500).json({
       error: err.statusCode ? err.message : "Failed to capture PayPal payment",

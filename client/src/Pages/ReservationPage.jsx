@@ -1,7 +1,7 @@
 // src/pages/ReservationPage.jsx
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { motion as Motion } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import dayjs from "dayjs";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { LocalizationProvider } from "@mui/x-date-pickers";
@@ -11,6 +11,11 @@ import { useDispatch } from "react-redux";
 import { setTripData } from "../slices/bookingSlice";
 import { GoogleMap, DirectionsRenderer, useJsApiLoader } from "@react-google-maps/api";
 import { Clock3 } from "lucide-react";
+import {
+  BOOKING_SERVICE_OPTIONS,
+  getBookingService,
+  normalizeBookingServiceKey,
+} from "../data/bookingServices";
 import {
   getMapsLoadState,
   loadBookingDraft,
@@ -28,6 +33,8 @@ const DEFAULT_CENTER = { lat: 39.8283, lng: -98.5795 }; // Center of USA
 export default function ReservationPage() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const [searchParams] = useSearchParams();
+  const queryString = searchParams.toString();
 
   const { isLoaded, loadError } = useJsApiLoader({
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY,
@@ -38,11 +45,14 @@ export default function ReservationPage() {
     const savedTrip = loadBookingDraft()?.tripData;
     const defaults = {
       tripType: "oneWay",
+      serviceType: "general",
+      preferredVehicle: "",
       pickupLocation: "",
       dropoffLocation: "",
       pickupIsAirport: false,
       dropoffIsAirport: false,
       flightNumber: "",
+      specialRequests: "",
       pickupDate: null,
       returnDate: null,
       returnFlightNumber: "",
@@ -58,13 +68,65 @@ export default function ReservationPage() {
       returnDurationText: "",
       trafficDelayPercent: 0,
     };
-    return {
+    const initial = {
       ...defaults,
       ...savedTrip,
       pickupDate: savedTrip?.pickupDate ? new Date(savedTrip.pickupDate) : null,
       returnDate: savedTrip?.returnDate ? new Date(savedTrip.returnDate) : null,
     };
+
+    const requestedService = searchParams.get("service");
+    if (requestedService) {
+      const normalizedService = normalizeBookingServiceKey(requestedService);
+      if (normalizedService) initial.serviceType = normalizedService;
+    }
+    const queryPickup = searchParams.get("pickup");
+    if (queryPickup?.trim()) initial.pickupLocation = queryPickup.trim().slice(0, 500);
+    const queryDropoff = searchParams.get("dropoff");
+    if (queryDropoff?.trim()) initial.dropoffLocation = queryDropoff.trim().slice(0, 500);
+    const queryPickupDate = searchParams.get("pickupDate");
+    if (queryPickupDate) {
+      const parsedDate = new Date(queryPickupDate);
+      if (!Number.isNaN(parsedDate.getTime())) initial.pickupDate = parsedDate;
+    }
+    const queryPassengers = searchParams.get("passengers");
+    if (queryPassengers && /^\d{1,3}$/.test(queryPassengers)) {
+      initial.passengers = queryPassengers;
+    }
+    const queryVehicle = searchParams.get("vehicle");
+    if (queryVehicle?.trim()) initial.preferredVehicle = queryVehicle.trim().slice(0, 100);
+
+    return initial;
   });
+
+  useEffect(() => {
+    if (!queryString) return;
+    const params = new URLSearchParams(queryString);
+    setTripDataState((prev) => {
+      const next = { ...prev };
+      const requestedService = params.get("service");
+      if (requestedService) {
+        const normalizedService = normalizeBookingServiceKey(requestedService);
+        if (normalizedService) next.serviceType = normalizedService;
+      }
+      const queryPickup = params.get("pickup");
+      if (queryPickup?.trim()) next.pickupLocation = queryPickup.trim().slice(0, 500);
+      const queryDropoff = params.get("dropoff");
+      if (queryDropoff?.trim()) next.dropoffLocation = queryDropoff.trim().slice(0, 500);
+      const queryPickupDate = params.get("pickupDate");
+      if (queryPickupDate) {
+        const parsedDate = new Date(queryPickupDate);
+        if (!Number.isNaN(parsedDate.getTime())) next.pickupDate = parsedDate;
+      }
+      const queryPassengers = params.get("passengers");
+      if (queryPassengers && /^\d{1,3}$/.test(queryPassengers)) {
+        next.passengers = queryPassengers;
+      }
+      const queryVehicle = params.get("vehicle");
+      if (queryVehicle?.trim()) next.preferredVehicle = queryVehicle.trim().slice(0, 100);
+      return next;
+    });
+  }, [queryString]);
 
   const [outboundDirections, setOutboundDirections] = useState(null);
   const [returnDirections, setReturnDirections] = useState(null);
@@ -437,9 +499,18 @@ export default function ReservationPage() {
   ]);
 
 
+  const selectedService =
+    getBookingService(tripData.serviceType) || getBookingService("general");
+  const isQuoteOnlyService = Boolean(selectedService?.quoteOnly);
+
   const handlePreviewAndProceed = (e) => {
     e.preventDefault();
     setError("");
+
+    if (isQuoteOnlyService) {
+      setError("Hourly chauffeur service is quoted by our team. Request a quote to continue.");
+      return;
+    }
 
     if (
       !tripData.pickupLocation ||
@@ -484,6 +555,7 @@ export default function ReservationPage() {
 
     const payload = {
       ...tripData,
+      serviceType: selectedService?.key || "general",
 
       ...(tripData.tripType === "roundTrip" && {
         returnPickupLocation: tripData.dropoffLocation,
@@ -675,6 +747,63 @@ export default function ReservationPage() {
                 </label>
 
               </div>
+
+              {/* Service selection */}
+              <div>
+                <label
+                  htmlFor="reservation-serviceType"
+                  className="text-sm uppercase text-[#C0C0C0] font-semibold tracking-wider"
+                >
+                  Service
+                </label>
+                <select
+                  id="reservation-serviceType"
+                  name="serviceType"
+                  value={selectedService?.key || "general"}
+                  onChange={handleInputChange}
+                  className="w-full mt-2 bg-[#121212] border border-[#2D2D2D] text-[#F5F5F5] p-3 rounded-lg focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37] transition"
+                >
+                  {BOOKING_SERVICE_OPTIONS.map((service) => (
+                    <option key={service.key} value={service.key}>
+                      {service.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-gray-400">
+                  {selectedService?.description}
+                </p>
+              </div>
+
+              {isQuoteOnlyService && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/5 p-4 text-sm text-gray-300"
+                >
+                  <p className="font-semibold text-white">
+                    Hourly chauffeur service is quoted by our team.
+                  </p>
+                  <p className="mt-1 text-gray-400">
+                    Hourly rates are not configured for online checkout, so this service
+                    cannot be reserved at a distance-based price. Send a quote request with
+                    your date and estimated duration and we will follow up with pricing.
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <Link
+                      to={`/quote?service=${encodeURIComponent(selectedService?.key || "hourly-chauffeur")}`}
+                      className="font-semibold text-[#D4AF37] hover:underline"
+                    >
+                      Request an hourly quote
+                    </Link>
+                    <a
+                      href="tel:+14044053738"
+                      className="font-semibold text-[#D4AF37] hover:underline"
+                    >
+                      Call (404) 405-3738
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {/* Hourly Booking Notice */}
               <div className="rounded-xl border border-[#D4AF37]/40 bg-[#D4AF37]/5 p-4">
                 <div className="flex items-start gap-3">
@@ -688,15 +817,23 @@ export default function ReservationPage() {
                     </h3>
 
                     <p className="text-sm text-gray-400 mt-1">
-                      Hourly bookings are available by phone.
+                      Hourly chauffeur service is quoted by our team. Send a quote request or call us with your date and estimated duration.
                     </p>
 
-                    <a
-                      href="tel:+14044053738"
-                      className="inline-flex items-center mt-2 text-[#D4AF37] font-semibold hover:underline"
-                    >
-                      Call (404) 405-3738
-                    </a>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+                      <Link
+                        to="/quote?service=hourly-chauffeur"
+                        className="inline-flex items-center text-[#D4AF37] font-semibold hover:underline"
+                      >
+                        Request an hourly quote
+                      </Link>
+                      <a
+                        href="tel:+14044053738"
+                        className="inline-flex items-center text-[#D4AF37] font-semibold hover:underline"
+                      >
+                        Call (404) 405-3738
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1001,16 +1138,40 @@ export default function ReservationPage() {
                 ))}
               </div>
 
+              <div>
+                <label
+                  htmlFor="reservation-specialRequests"
+                  className="text-sm uppercase text-[#C0C0C0] font-semibold tracking-wider"
+                >
+                  Additional Requirements (Optional)
+                </label>
+                <textarea
+                  id="reservation-specialRequests"
+                  name="specialRequests"
+                  rows={3}
+                  maxLength={500}
+                  value={tripData.specialRequests || ""}
+                  onChange={handleInputChange}
+                  placeholder="Meet & greet sign, child seat, extra stops, accessibility needs…"
+                  className="w-full mt-2 bg-transparent border border-[#2D2D2D] text-[#F5F5F5] p-3 rounded-lg focus:border-[#D4AF37] focus:ring-1 focus:ring-[#D4AF37]"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  We’ll confirm special requests with you; they are not added to the fare automatically.
+                </p>
+              </div>
+
               {error && <p role="alert" className="rounded border border-red-400/30 bg-red-950/30 p-3 text-sm text-red-200">{error}</p>}
 
               <button
                 type="submit"
-                disabled={loadingRoute}
+                disabled={loadingRoute || isQuoteOnlyService}
                 className="lc-button w-full disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loadingRoute
-                  ? "Verifying route..."
-                  : "Continue to Vehicle Selection"}
+                {isQuoteOnlyService
+                  ? "Request a Quote for Hourly Service"
+                  : loadingRoute
+                    ? "Verifying route..."
+                    : "Continue to Vehicle Selection"}
               </button>
               <p className="text-center text-sm text-gray-300">
                 Already have an account?{" "}

@@ -200,7 +200,7 @@ const ChauffeurData = [
         "Celebrate your love story with Le Charlot Limousine. We transform your anniversary into an unforgettable experience with elegant vehicles, exceptional service, and a romantic atmosphere from the moment we pick you up.",
         "Our professional chauffeurs ensure a smooth, intimate, and luxurious ride  allowing you to relax, connect, and enjoy your special day without a single worry."
       ],
-      cta: { text: "Book Prom Limousine", link: "/reserve" }
+      cta: { text: "Book Anniversary Service", link: "/reserve" }
     },
     sections: [
       {
@@ -234,7 +234,7 @@ const ChauffeurData = [
         "Experience the thrill of game day without the stress of traffic, parking, or long walks. Le Charlot Limousine ensures that every sporting event you attend starts in style, comfort, and safety.",
         "Our professional chauffeurs provide VIP-level service, handling all logistics so you can focus on the excitement of the game. From pick-up to post-game drop-off, your experience is seamless and memorable."
       ],
-      cta: { text: "Book Prom Limousine", link: "/reserve" }
+      cta: { text: "Book Sporting Event Service", link: "/reserve" }
     },
     sections: [
       {

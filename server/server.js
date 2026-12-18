@@ -20,6 +20,7 @@ import rewardRoutes from "./routes/rewardRoutes.js";
 import adminRewardsRoutes from "./routes/adminRewardsRoute.js";
 import adminMilestoneRoutes from "./routes/adminMilestone.routes.js";
 import reviewRoutes from "./routes/reviewRoutes.js"; // Google Business Profile reviews
+import quoteRoutes from "./routes/quoteRoutes.js";
 // Jobs
 import { birthdayRewardJob } from "./jobs/birthdayRewards.js";
 import { expireRewardsJob } from "./jobs/expireRewards.js";
@@ -85,6 +86,7 @@ const startServer = async () => {
     app.use("/api/admin/milestones", adminMilestoneRoutes);
     app.use("/api/paypal", paypalRoutes); // Add PayPal routes
     app.use("/api/reviews", reviewRoutes); // Google Business Profile reviews (public read-only)
+    app.use("/api/quotes", quoteRoutes); // Quote requests (public submit, admin workflow)
 
     // Root route
     app.get("/", (req, res) =>

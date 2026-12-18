@@ -1,20 +1,67 @@
-import React from 'react';
-import { Swiper, SwiperSlide } from 'swiper/react';  // ✅ FIXED
+import React, { useEffect, useState } from 'react';
+import { Swiper, SwiperSlide } from 'swiper/react';
 import 'swiper/css';
 import 'swiper/css/autoplay';
 import { motion as Motion, useReducedMotion } from "framer-motion";
 import { Autoplay, EffectFade } from "swiper/modules";
-import "react-datepicker/dist/react-datepicker.css";
 import { useNavigate } from 'react-router-dom';
 import LandingFleetSection from '../Components/LandingFleetSection';
+import InstantBookingSection from '../Components/InstantBookingSection';
 import GoogleReviews from '../Components/GoogleReviews';
 import "swiper/css/effect-fade";
 import ChauffeurServices from '../Components/ChauffeurServices';
 import EliteMembership from '../Components/EliteMembership';
-import { Car, Clock, Zap, Droplet, CreditCard, UserCheck } from "lucide-react";
+import { Car, Clock, Zap, Droplet, CreditCard, UserCheck, ShieldCheck, MapPin } from "lucide-react";
+
 function Index() {
   const navigate = useNavigate();
   const prefersReducedMotion = useReducedMotion();
+  const [motionReady, setMotionReady] = useState(false);
+
+  useEffect(() => {
+    if (!prefersReducedMotion) setMotionReady(true);
+  }, [prefersReducedMotion]);
+
+  const enableReveal = motionReady && !prefersReducedMotion;
+
+  const features = [
+    { icon: ShieldCheck, label: "Licensed & Insured" },
+    { icon: UserCheck, label: "Professional Chauffeurs" },
+    { icon: Clock, label: "24/7 Support" },
+    { icon: MapPin, label: "Metro Atlanta Coverage" },
+  ];
+
+  const heroSlides = [
+    {
+      bg: "/images/glovs.jpeg",
+      eyebrow: "COMFORT · CLASS · PRECISION",
+      titleLines: ["Executive Chauffeur", "Service in Atlanta."],
+      subcopy: "Premium airport and corporate transportation with professional chauffeurs, pristine vehicles, and seamless booking.",
+      italic: "Discretion. Presence. Confidence.",
+    },
+    {
+      bg: "/images/gloves.png",
+      eyebrow: "COMFORT · CLASS · PRECISION",
+      titleLines: ["Drive in Style.", "Arrive Distinguished."],
+      subcopy: "Chauffeur-driven airport and corporate transportation across Atlanta and its metro areas, for those who value discretion, comfort, and thoughtful service.",
+      italic: "Discretion. Presence. Confidence.",
+    },
+    {
+      bg: "/images/chau.jpg",
+      eyebrow: "COMFORT · CLASS · PRECISION",
+      titleLines: ["A Seamless Journey,", "Defined by Excellence"],
+      subcopy: "From airport transfers to corporate engagements, every detail is curated to exceed expectations.",
+      italic: "Discretion. Presence. Confidence.",
+    },
+  ];
+
+  const renderHeroTitle = (lines) =>
+    lines.map((line, lineIndex) => (
+      <span key={lineIndex}>
+        {lineIndex > 0 && <br />}
+        {line}
+      </span>
+    ));
 
   return (
     <main className="lc-home">
@@ -23,236 +70,82 @@ function Index() {
           modules={[Autoplay, EffectFade]}
           slidesPerView={1}
           effect="fade"
+          fadeEffect={{ crossFade: true }}
           loop
-          autoplay={prefersReducedMotion ? false : { delay: 6000, disableOnInteraction: false }}
-          speed={prefersReducedMotion ? 0 : 900}
+          autoplay={prefersReducedMotion ? false : { delay: 7000, disableOnInteraction: false }}
+          speed={prefersReducedMotion ? 0 : 1000}
           className="hero-swiper"
         >
-          <SwiperSlide>
-            <Motion.div
-              className="hero-slide"
-              style={{ "--hero-bg": "url('/images/glovs.jpeg')" }}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.8, ease: "easeOut" }}
-            >
-              <div className="hero-inner">
-                <div className="hero-content">
-                  <span className="hero-eyebrow">COMFORT · CLASS · PRECISION</span>
+          {heroSlides.map((slide, index) => (
+            <SwiperSlide key={index}>
+              <Motion.div
+                key={enableReveal ? "hero-slide-reveal" : "hero-slide-static"}
+                className="hero-slide"
+                style={{ "--hero-bg": `url('${slide.bg}')` }}
+                initial={enableReveal ? { opacity: 0, y: 20 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                transition={enableReveal ? { duration: 0.8, ease: "easeOut" } : undefined}
+              >
+                <div className="hero-inner">
+                  <div className="hero-content">
+                    <span className="hero-eyebrow">{slide.eyebrow}</span>
 
-                  <h1 className="hero-title">
-                    Executive Chauffeur <br />Service in Atlanta.
-                  </h1>
+                    {index === 0 ? (
+                      <h1 className="hero-title">{renderHeroTitle(slide.titleLines)}</h1>
+                    ) : (
+                      <h2 className="hero-title">{renderHeroTitle(slide.titleLines)}</h2>
+                    )}
 
-                  <p className="hero-subcopy">
-                    Premium airport and corporate transportation with professional chauffeurs,
-                    pristine vehicles, and seamless booking.
-                  </p>
+                    <p className="hero-subcopy">
+                      {slide.subcopy}
+                    </p>
 
-                  <p className="hero-italic">Discretion. Presence. Confidence.</p>
+                    <p className="hero-italic">{slide.italic}</p>
 
-                  <div className="hero-actions">
-                    <button
-                      onClick={() => navigate("/reserve")}
-                      className="btn btn-gold btn--hero flex items-center justify-center gap-2 text-sm sm:text-base"
-                    >
-                      <span>Reserve Your Chauffeur</span>
-                    </button>
+                    <div className="hero-actions">
+                      <button
+                        onClick={() => navigate("/reserve")}
+                        className="hero-btn hero-btn--gold flex items-center justify-center gap-2 text-sm sm:text-base"
+                      >
+                        <span>Reserve Your Chauffeur</span>
+                      </button>
 
-                    <button
-                      onClick={() => navigate("/fleet")}
-                      className="hero-btn hero-btn--link flex items-center justify-center gap-2 text-sm sm:text-base"
-                    >
-                      <span>View Fleet</span>
-                    </button>
-                  </div>
+                      <button
+                        onClick={() => navigate("/fleet")}
+                        className="hero-btn hero-btn--link flex items-center justify-center gap-2 text-sm sm:text-base"
+                      >
+                        <span>View Fleet</span>
+                      </button>
+                    </div>
 
-                  <div className="hero-features">
-                    <span>✓ Licensed &amp; Insured</span>
-                    <span>✓ Professional Chauffeurs</span>
-                    <span>✓ 24/7 Support</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="hero-bottom">
-                <span>↓</span>
-                <span>Discover the Experience</span>
-              </div>
-            </Motion.div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <Motion.div
-              className="hero-slide"
-              style={{ "--hero-bg": "url('/images/gloves.png')" }}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.8, ease: "easeOut" }}
-            >
-              <div className="hero-inner">
-                <div className="hero-content">
-                  <span className="hero-eyebrow">COMFORT · CLASS · PRECISION</span>
-
-                  <h2 className="hero-title">
-                    Drive in Style. <br />Arrive Distinguished.
-                  </h2>
-
-                  <p className="hero-subcopy">
-                    Chauffeur-driven airport and corporate transportation across Atlanta and its metro
-                    areas, for those who value discretion, comfort, and thoughtful service.
-                  </p>
-
-                  <p className="hero-italic">Discretion. Presence. Confidence.</p>
-
-                  <div className="hero-actions">
-                    <button
-                      onClick={() => navigate("/reserve")}
-                      className="btn btn-gold btn--hero"
-                    >
-                      Reserve Your Chauffeur ↗
-                    </button>
-
-                    <button
-                      onClick={() => navigate("/fleet")}
-                      className="hero-btn hero-btn--link"
-                    >
-                      View Fleet ↗
-                    </button>
-                  </div>
-
-                  <div className="hero-features">
-                    <span>✓ Licensed &amp; Insured</span>
-                    <span>✓ Professional Chauffeurs</span>
-                    <span>✓ 24/7 Support</span>
+                    <div className="hero-features">
+                      {features.map((f, i) => (
+                        <span key={i} className="flex items-center gap-1.5">
+                          <f.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          {f.label}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="hero-bottom">
-                <span>↓</span>
-                <span>Discover the Experience</span>
-              </div>
-            </Motion.div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <Motion.div
-              className="hero-slide"
-              style={{ "--hero-bg": "url('/images/chau.jpg')" }}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.8, ease: "easeOut" }}
-            >
-              <div className="hero-inner">
-                <div className="hero-content">
-                  <span className="hero-eyebrow">COMFORT · CLASS · PRECISION</span>
-
-                  <h2 className="hero-title">
-                    A Seamless Journey, <br />Defined by Excellence
-                  </h2>
-
-                  <p className="hero-subcopy">
-                    From airport transfers to corporate engagements, every detail is curated to exceed expectations.
-                  </p>
-
-                  <p className="hero-italic">Discretion. Presence. Confidence.</p>
-
-                  <div className="hero-actions">
-                    <button
-                      onClick={() => navigate("/reserve")}
-                      className="btn btn-gold btn--hero"
-                    >
-                      Reserve Your Chauffeur ↗
-                    </button>
-
-                    <button
-                      onClick={() => navigate("/fleet")}
-                      className="hero-btn hero-btn--link"
-                    >
-                      View Fleet ↗
-                    </button>
-                  </div>
-
-                  <div className="hero-features">
-                    <span>✓ Licensed &amp; Insured</span>
-                    <span>✓ Professional Chauffeurs</span>
-                    <span>✓ 24/7 Support</span>
-                  </div>
+                <div className="hero-bottom">
+                  <span>↓</span>
+                  <span>Discover the Experience</span>
                 </div>
-              </div>
-
-              <div className="hero-bottom">
-                <span>↓</span>
-                <span>Discover the Experience</span>
-              </div>
-            </Motion.div>
-          </SwiperSlide>
-
-          {/* Add more slides by changing only --hero-bg */}
+              </Motion.div>
+            </SwiperSlide>
+          ))}
         </Swiper>
       </div>
+
+      <InstantBookingSection />
 
       <div className="lc-membership-section">
         <EliteMembership />
       </div>
 
-      {/* ABOUT SECTION  */}
-      {/* <div className="about bg-[#0c0c0c] text-white lg:px-[10%] px-[8%] py-[70px] lg:py-[110px]">
-        <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-16 items-center">
-
-          
-          <div className="relative h-[420px] sm:h-[500px] lg:h-[620px] rounded-3xl overflow-hidden">
-            <img
-              src="/images/charlot.jpeg"
-              alt="Le Charlot Limousine Experience"
-              className="w-full h-full object-cover scale-[1.03]"
-            />
-          
-            <div className="absolute inset-0 bg-black/20"></div>
-          </div>
-
-         
-          <div>
-            <p className="uppercase text-[16px] font-bold tracking-[0.35em] rolex-gold-text mb-5">
-              Le Charlot Limousine
-            </p>
-
-            <h2 className="font-['4layfair_Dis4lay'] text-4xl md:text-4xl leading-tight font-semibold mb-6">
-              Where Every Journey<br />
-              Is Treated First-Class.
-            </h2>
-
-            <p className="text-white leading-relaxed mb-6 text-sm lg:text-base max-w-xl">
-              At Le Charlot Limousine, we deliver more than transportation — we curate refined travel
-              experiences defined by elegance, comfort,
-              and impeccable attention to detail.
-            </p>
-
-            <p className="text-white leading-relaxed mb-10 text-sm lg:text-base max-w-xl">
-              Proudly serving the <span className=' rolex-gold-text'>Atlanta and the surrounding Metropolitan Area</span>, our professional chauffeurs led
-              by Pierre Charlot, combine discretion, warmth,
-              and punctuality to ensure every ride feels effortless and distinguished.
-            </p>
-
-        
-            <div className="space-y-4">
-              <div className="flex items-center gap-4">
-                <i className="ri-check-double-line rolex-gold-text"></i>
-                <span className="text-sm tracking-wide text-white">
-                  Service Delivered with Grace
-                </span>
-              </div>
-
-              <div className="flex items-center gap-4">
-                <i className="ri-check-double-line rolex-gold-text"></i>
-                <span className="text-sm tracking-wide text-white">
-                  Precision & On-Time Commitment
-                </span>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </div> */}
+      {/* ABOUT SECTION */}
       <section className="w-full bg-[#0B0B0B] py-20 px-6 md:px-16">
         <div className="max-w-6xl mx-auto grid md:grid-cols-2 gap-12 items-center">
 
@@ -290,7 +183,7 @@ function Index() {
 
             <p className="leading-relaxed text-[#CFC7B2]">
               Drawing inspiration from his French heritage, Pierre believes that true luxury is not defined solely by the vehicle,
-              but by the experience. Professionalism, punctuality, discretion, Elegance, hospitality, Uncompromising service and genuine care are the principles that guide every journey
+              but by the experience. Professionalism, punctuality, discretion, elegance, hospitality, uncompromising service and genuine care are the principles that guide every journey
             </p>
 
             <p className="leading-relaxed text-[#CFC7B2]">
@@ -301,55 +194,56 @@ function Index() {
 
             <div className="pt-2">
               <p className="italic text-[#D4AF37]">
-                “At Le Charlot Limousine, every detail matters—because excellence is never an accident; it is a standard.”
+                "At Le Charlot Limousine, every detail matters—because excellence is never an accident; it is a standard."
               </p>
             </div>
 
           </div>
         </div>
       </section>
-      {/* ================= Banner Section ================= */}
-      <div className="banner-section bg-[#0c0c0c] lg:px-[12%] px-[8%] py-[80px] lg:py-[120px] text-center text-white">
 
-        <p className="uppercase text-[16px] font-bold tracking-[0.4em] rolex-gold-text mb-6">
-          Reservations
-        </p>
+      {/* RESERVATION BANNER */}
+      <section className="banner-section bg-[#0c0c0c] lg:px-[12%] px-[8%] py-[80px] lg:py-[120px] text-center text-white relative">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent z-0" />
+        <div className="relative z-10 max-w-4xl mx-auto">
 
-        <h2 className="font-['4layfair_Dis4lay'] text-4xl md:text-4xl leading-tight font-semibold mb-6">
-          Reserve Your Chauffeured Experience
-        </h2>
+          <p className="uppercase text-[16px] font-bold tracking-[0.4em] text-[#D4AF37] mb-6">
+            Reservations
+          </p>
 
-        <p className="text-white max-w-2xl mx-auto text-base md:text-lg leading-relaxed mb-10">
-          Whether booking in advance or arranging last-minute travel,
-          our reservation process is designed to be seamless, discreet,
-          and tailored to your needs.
-        </p>
+          <h2 className="font-[Playfair_Display] text-4xl md:text-5xl leading-tight font-semibold mb-6">
+            Reserve Your Chauffeured Experience
+          </h2>
 
-        <div className="mt-10 flex flex-col md:flex-col md:items-center md:justify-center gap-4">
-          <div className="text-center mb-7 md:text-left">
-            <p className="text-sm tracking-wide text-white"></p>
-            <a href="tel:+14044053738" className="inline-flex min-h-11 items-center text-xl font-medium text-white transition-colors hover:text-[#F5E7B8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]">
-              <span className='text-md'>Immediate Assistance:</span>
-              404-405-3738
-            </a>
+          <p className="text-white max-w-2xl mx-auto text-base md:text-lg leading-relaxed mb-10">
+            Whether booking in advance or arranging last-minute travel,
+            our reservation process is designed to be seamless, discreet,
+            and tailored to your needs.
+          </p>
+
+          <div className="mt-10 flex flex-col md:flex-row md:items-center md:justify-center gap-6">
+            <div className="text-center md:text-left">
+              <a href="tel:+14044053738" className="inline-flex min-h-11 items-center text-xl font-medium text-white transition-colors hover:text-[#F5E7B8] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]">
+                <span className='text-md'>Immediate Assistance:</span>
+                404-405-3738
+              </a>
+            </div>
+
+            <button
+              onClick={() => navigate("/reserve")}
+              className="lc-button lc-button--large"
+            >
+              Begin Reservation
+            </button>
           </div>
 
-          <button
-            onClick={() => navigate("/reserve")}
-            className="mt-4 md:mt-4 inline-flex items-center justify-center gap-3 rounded-full border btn-gold px-10 py-4 text-xs tracking-widest uppercase  hover:text-black transition-all duration-300"
-          >
-            Begin Reservation
-          </button>
         </div>
+      </section>
 
-      </div>
-
-
-
-      {/* ================= Safety & Features Section ================= */}
+      {/* SAFETY & FEATURES */}
       <section className="bg-black text-white py-16 px-[8%] lg:px-[12%]">
         <div className="text-center mb-12">
-          <h3 className="text-3xl md:text-4xl font-semibold mb-3 font-bricolage">
+          <h3 className="text-3xl md:text-4xl font-semibold mb-3 font-[Playfair_Display]">
             Every Trip is designed with your Safety & Comfort in mind.
           </h3>
           <p className="text-white text-sm md:text-base">
@@ -358,151 +252,50 @@ function Index() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6 text-center">
-          <div className="flex flex-col items-center">
-            <Car size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <Car size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">Luxury Cars</p>
           </div>
 
-          <div className="flex flex-col items-center">
-            <Clock size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <Clock size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">24/7 Support</p>
           </div>
 
-          <div className="flex flex-col items-center">
-            <Zap size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <Zap size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">Instant Booking</p>
           </div>
 
-          <div className="flex flex-col items-center">
-            <Droplet size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <Droplet size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">Sanitized</p>
           </div>
 
-          <div className="flex flex-col items-center">
-            <CreditCard size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <CreditCard size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">Flexible Payments</p>
           </div>
 
-          <div className="flex flex-col items-center">
-            <UserCheck size={32} className="rolex-gold-text mb-2" />
+          <div className="flex flex-col items-center p-4 rounded-xl border border-white/10 bg-[#111] transition hover:border-[#D4AF37]/50">
+            <UserCheck size={32} className="text-[#D4AF37] mb-2" />
             <p className="font-medium">Professional Drivers</p>
           </div>
         </div>
       </section>
 
-
-      {/* Car*/}
+      {/* FLEET */}
       <LandingFleetSection />
       <ChauffeurServices />
-      {/* Brands */}
-      {/* <div className="bg-[#222222] w-full lg:px-[12%] px-[8%] py-[50px]">
-        <Swiper
-          modules={[Autoplay]}
-          slidesPerView={6} // ✅ was "sliderPerView"
-          spaceBetween={20} // ✅ use curly braces, not parentheses
-          loop={true}
-          autoplay={{ delay: 2000, disableOnInteraction: false }} // ✅ autoplay needs an object
-          className="brands-swiper flex justify-center items-center"
-          breakpoints={{
-            1399: {
-              slidesPerView: 6, // ✅ spelling fixed
-            },
-            767: {
-              slidesPerView: 4,
-            },
-            575: {
-              slidesPerView: 2,
-            },
-            0: {
-              slidesPerView: 1,
-            },
-          }}
-        >
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-01.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-02.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-08.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-10.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-11.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-14.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-15.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
-          <SwiperSlide>
-            <div className="brand-image h-[120px] w-full md:w-[120px] flex justify-center items-center">
-              <img
-                src="/images/brand-16.webp"
-                alt="brand-image"
-                className="w-full h-full object-contain md:object-cover"
-              />
-            </div>
-          </SwiperSlide>
 
-        </Swiper>
-
-      </div> */}
-
-      {/* Vision, Mission, Values Section */}
-      <div className="our-service lc-values-section lg:px-[12%] px-[8%] py-[50px] lg:py-[90px]">
+      {/* VALUES */}
+      <div className="lc-values-section lg:px-[12%] px-[8%] py-[50px] lg:py-[90px]">
         <div className="our-service-content mb-20 text-center text-white">
-          <p className="uppercase text-sm tracking-[5px] rolex-gold-text mb-2">
+          <p className="uppercase text-sm tracking-[5px] text-[#D4AF37] mb-2">
             Our Philosophy
           </p>
-          <h2 className="text-4xl md:text-5xl font-bold mb-3 font-bricolage">
-            Our Mission & Values
+          <h2 className="text-4xl md:text-5xl font-bold mb-3 font-[Playfair_Display]">
+            Our Mission &amp; Values
           </h2>
         </div>
 
@@ -510,14 +303,14 @@ function Index() {
           <div className="grid w-full gap-12 grid-cols-1 lg:grid-cols-2 2xl:grid-cols-2">
             {/* Mission */}
             <div className="service-item relative text-white rounded-[20px] bg-[#222222] p-6 w-full">
-              <h2 className="font-semibold text-3xl mb-3 font-bricolage">
+              <h2 className="font-semibold text-3xl mb-3 font-[Playfair_Display]">
                 Our Mission
               </h2>
               <p className="text-white text-md leading-relaxed">
                 Our mission is to deliver a world-class chauffeured experience marked by elegance, precision, and exceptional hospitality. We provide seamless, refined transportation for high-earning professionals who value discretion, comfort, and flawless service in every mile.
               </p>
               <div className="curv absolute left-0 bottom-0">
-                <div className="service-item-curv section-item-curv w-6 h-6 rounded-full btn btn-gold btn--hero flex items-center justify-center text-white text-lg font-bold shadow-md">
+                <div className="service-item-curv section-item-curv w-6 h-6 rounded-full bg-gradient-to-br from-[#7a5a12] via-[#f2d27a] to-[#8a6316] flex items-center justify-center text-white text-lg font-bold shadow-md">
                   1
                 </div>
               </div>
@@ -525,7 +318,7 @@ function Index() {
 
             {/* Values */}
             <div className="service-item relative text-white rounded-[20px] bg-[#222222] p-6 w-full">
-              <h2 className="font-semibold text-3xl mb-3 font-bricolage">
+              <h2 className="font-semibold text-3xl mb-3 font-[Playfair_Display]">
                 Our Values
               </h2>
               <p className="text-white text-md leading-relaxed">
@@ -536,7 +329,7 @@ function Index() {
                 For that reason, we deliver a level of service defined by consistency, professionalism, and quiet excellence—without exception.
               </p>
               <div className="curv absolute left-0 bottom-0">
-                <div className="service-item-curv section-item-curv w-6 h-6 rounded-full btn btn-gold btn--hero flex items-center justify-center text-white text-lg font-bold shadow-md">
+                <div className="service-item-curv section-item-curv w-6 h-6 rounded-full bg-gradient-to-br from-[#7a5a12] via-[#f2d27a] to-[#8a6316] flex items-center justify-center text-white text-lg font-bold shadow-md">
                   2
                 </div>
               </div>
@@ -546,59 +339,10 @@ function Index() {
         </div>
       </div>
 
-
-
-      {/* Reviews */}
+      {/* REVIEWS */}
       <GoogleReviews />
-      {/* <div className="blog lg:px-[12%] px-[8%] py-[50px] lg:py-[90px]">
-     
-        <div className="blog-content mb-20 text-center text-white">
-          <p className="uppercase text-sm tracking-[5px] text-[#d8c305c5] mb-2">
-            - Our Blog
-          </p>
-          <h2 className="text-4xl md:text-5xl font-bold mb-3 font-bricolage">
-            Latest <span className="font-bricolage text-[#d8c305c5]">News & Articles</span>
-          </h2>
-        </div>
-
-       
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8">
-          {blogdata.slice(0, 3).map((blog) => (
-            <div
-              key={blog.id}
-              className="blog-item bg-[#1f1f22] group rounded-xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300"
-            >
-              
-              <div className="blog-image overflow-hidden">
-                <img
-                  src={blog.image}
-                  alt={blog.title}
-                  className="group-hover:scale-110 transition-all duration-500 w-full h-[250px] object-cover"
-                />
-              </div>
-
-              
-              <div className="blog-content p-6">
-                <div className="date bg-[#d8c305c5] w-fit px-4 py-1.5 text-sm text-white font-bricolage rounded-md mb-4">
-                  {blog.date}
-                </div>
-                <h4 className="text-lg lg:text-2xl font-bricolage text-white font-semibold uppercase mb-3">
-                  {blog.name}
-                </h4>
-                <p className="text-white text-sm leading-relaxed font-bricolage">
-                  {blog.description?.slice(0, 120)}...
-                </p>
-                <button className="mt-4 text-[#d8c305c5] font-semibold font-bricolage hover:underline">
-                  Read More →
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div> */}
 
     </main>
-
   );
 }
 

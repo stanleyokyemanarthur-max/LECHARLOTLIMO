@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { API_ORIGIN } from "../config/api";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import axios from "axios";
 import { toast } from "react-toastify";
 import PayPalButton from "../Components/PayPalButtons";
 import RewardsIcon from "../Components/RewardsIcon";
+import { getBookingServiceLabel } from "../data/bookingServices";
 import { logout } from "../slices/authSlice";
 import { fetchRewards } from "../slices/rewardsSlice";
 import {
@@ -57,6 +58,7 @@ function FinalDetails() {
   const rideInfo = location.state?.rideInfo || bookingFlow.tripData;
   const selectedCar = location.state?.selectedCar || bookingFlow.selectedCar;
   const estimate = location.state?.estimate || bookingFlow.estimate;
+  const serviceLabel = getBookingServiceLabel(rideInfo?.serviceType);
 
   const outboundEstimate = estimate?.outbound || {};
   const returnEstimate = estimate?.return || {};
@@ -406,6 +408,8 @@ function FinalDetails() {
       const bookingPayload = {
         car: selectedCar._id,
         rewardId: isRegisteredCustomer ? selectedRewardId : undefined,
+        serviceType: rideInfo.serviceType || "general",
+        specialRequests: rideInfo.specialRequests || "",
 
         pickupIsAirport: rideInfo.pickupIsAirport || false,
         dropoffIsAirport: rideInfo.dropoffIsAirport || false,
@@ -662,7 +666,7 @@ function FinalDetails() {
       </h1>
 
       <p className="mb-6 text-gray-400">
-        {isRoundTrip
+        {serviceLabel} · {isRoundTrip
           ? "Round Trip Reservation"
           : "One Way Reservation"}
       </p>
@@ -825,6 +829,10 @@ function FinalDetails() {
             <div className="space-y-2 text-sm text-gray-300">
 
               <p>
+                <strong>Service:</strong> {serviceLabel}
+              </p>
+
+              <p>
                 <strong>Pickup:</strong> {rideInfo.pickupLocation}
               </p>
 
@@ -877,7 +885,49 @@ function FinalDetails() {
                 {displayOutboundDistance.toFixed(2)} mi
               </p>
 
+              {rideInfo.specialRequests ? (
+                <p>
+                  <strong>Additional requirements:</strong>{" "}
+                  {rideInfo.specialRequests}
+                </p>
+              ) : null}
+
             </div>
+          </div>
+
+          {/* BOOKING & PAYMENT INFORMATION */}
+          <div className="bg-[#141414] p-6 rounded-2xl border border-[#2a2a2a]">
+            <h3 className="text-lg font-semibold mb-4 text-[#D4AF37]">
+              Booking &amp; Payment Information
+            </h3>
+            <ul className="list-disc space-y-2 pl-5 text-sm text-gray-300">
+              <li>
+                Full payment is required before a reservation is confirmed.
+              </li>
+              <li>
+                After you confirm, the vehicle is held for 15 minutes to start checkout. Once checkout starts, you have 30 minutes to complete payment.
+              </li>
+              <li>
+                Unpaid bookings expire automatically and release the vehicle.
+              </li>
+              <li>
+                Your total is calculated and validated by our server from the route distance and selected vehicle before payment; the amount shown here is the amount sent to Stripe or PayPal.
+              </li>
+              <li>
+                Unpaid pending bookings can be cancelled online from My Bookings or the guest booking page. Paid bookings cannot be cancelled online; contact our team for assistance.
+              </li>
+            </ul>
+            <p className="mt-4 text-sm text-gray-400">
+              Review our{" "}
+              <Link to="/policies" className="text-[#D4AF37] underline">
+                booking &amp; payment policy
+              </Link>{" "}
+              or call{" "}
+              <a href="tel:+14044053738" className="text-[#D4AF37] underline">
+                (404) 405-3738
+              </a>{" "}
+              with any questions.
+            </p>
           </div>
 
           {/* PASSENGER INFO */}

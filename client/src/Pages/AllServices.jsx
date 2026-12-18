@@ -1,6 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import servicesData from "../data/servicesData.js";
+import { getServiceBookingPath } from "../data/bookingServices.js";
 const SITE_URL = "https://www.lecharlotlimousine.com";
 
 const servicesStructuredData = {
@@ -90,12 +91,20 @@ function AllServices() {
               {service.description}
             </p>
 
-            <Link
-              to={`/services/${service.slug}`}
-              className="lc-text-link"
-            >
-              Explore service <span aria-hidden="true">↗</span>
-            </Link>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <Link
+                to={getServiceBookingPath(service.slug)}
+                className="lc-text-link"
+              >
+                Book this service <span aria-hidden="true">↗</span>
+              </Link>
+              <Link
+                to={`/services/${service.slug}`}
+                className="lc-text-link"
+              >
+                Explore service <span aria-hidden="true">↗</span>
+              </Link>
+            </div>
           </article>
         ))}
       </div>

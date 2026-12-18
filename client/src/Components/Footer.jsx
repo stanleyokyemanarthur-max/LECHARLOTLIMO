@@ -1,12 +1,14 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Mail, Phone } from "lucide-react";
+import { Mail, Phone, ChevronRight } from "lucide-react";
 
 const navigationLinks = [
   { label: "Home", to: "/" },
   { label: "About", to: "/about" },
   { label: "Fleet", to: "/fleet" },
   { label: "Services", to: "/services" },
+  { label: "Request a quote", to: "/quote" },
+  { label: "Booking policies", to: "/policies" },
   { label: "Contact", to: "/contact" },
 ];
 
@@ -88,7 +90,7 @@ function Footer({ year = new Date().getFullYear() }) {
                 to="/reserve"
                 className="lc-site-footer__booking rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
               >
-                Begin a reservation <ArrowUpRight size={16} aria-hidden="true" />
+                Begin a reservation <ChevronRight size={16} aria-hidden="true" />
               </Link>
             </div>
           </div>

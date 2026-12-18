@@ -1,65 +1,300 @@
-import React from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { motion as Motion, useReducedMotion } from "framer-motion";
+import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
+import fleetData from "../data/fleetData";
+
+// Presentation-only image mapping. The catalog entry for the Stretch Limousine
+// points at a Suburban photograph, so the homepage showcase uses the available
+// stretch limousine interior photograph instead of misrepresenting the vehicle.
+// Vehicle data and booking links are left untouched.
+const VEHICLE_IMAGE_OVERRIDES = {
+  "stretch-limo-10": {
+    src: "/images/weds.jpg",
+    alt: "Stretch Limousine interior with perimeter leather seating, bar and mirrored ceiling",
+    position: "50% 44%",
+  },
+};
+
+const getVehicleImage = (car) => {
+  const override = VEHICLE_IMAGE_OVERRIDES[car.slug];
+  if (override) return override;
+
+  return {
+    src: car.mainImage,
+    alt: `${car.name} chauffeur vehicle`,
+    position: "50% 55%",
+  };
+};
 
 function LandingFleetSection() {
-  const navigate = useNavigate();
+  const prefersReducedMotion = useReducedMotion();
+  const [motionReady, setMotionReady] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const scrollRef = useRef(null);
 
+  useEffect(() => {
+    if (!prefersReducedMotion) setMotionReady(true);
+  }, [prefersReducedMotion]);
+
+  const enableReveal = motionReady && !prefersReducedMotion;
+
+  const getCards = useCallback(
+    () =>
+      Array.from(
+        scrollRef.current?.querySelectorAll("[data-fleet-card]") || [],
+      ),
+    [],
+  );
+
+  const syncActiveIndex = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+
+    const cards = getCards();
+    if (!cards.length) return;
+
+    let closestIndex = 0;
+    let closestDistance = Number.POSITIVE_INFINITY;
+
+    cards.forEach((card, index) => {
+      const distance = Math.abs(card.offsetLeft - container.scrollLeft);
+      if (distance < closestDistance) {
+        closestDistance = distance;
+        closestIndex = index;
+      }
+    });
+
+    setActiveIndex(closestIndex);
+  }, [getCards]);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return undefined;
+
+    let frameId = null;
+    const handleScroll = () => {
+      if (frameId !== null) return;
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null;
+        syncActiveIndex();
+      });
+    };
+
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleScroll);
+
+    return () => {
+      container.removeEventListener("scroll", handleScroll);
+      window.removeEventListener("resize", handleScroll);
+      if (frameId !== null) window.cancelAnimationFrame(frameId);
+    };
+  }, [syncActiveIndex]);
+
+  const goToVehicle = useCallback(
+    (index) => {
+      const container = scrollRef.current;
+      if (!container) return;
+
+      const cards = getCards();
+      const clampedIndex = Math.max(
+        0,
+        Math.min(index, fleetData.length - 1),
+      );
+      const card = cards[clampedIndex];
+      if (!card) return;
+
+      const maxScroll = Math.max(
+        0,
+        container.scrollWidth - container.clientWidth,
+      );
+      const targetLeft = Math.min(card.offsetLeft, maxScroll);
+
+      container.scrollTo({
+        left: targetLeft,
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+      });
+      setActiveIndex(clampedIndex);
+    },
+    [getCards, prefersReducedMotion],
+  );
+
+  const handleTrackKeyDown = (event) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      goToVehicle(activeIndex - 1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      goToVehicle(activeIndex + 1);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      goToVehicle(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      goToVehicle(fleetData.length - 1);
+    }
+  };
 
   return (
-    <section className="flex flex-col items-center justify-between gap-10 overflow-hidden border-y border-white/10 bg-[#101010] px-6 py-16 text-white sm:px-8 md:flex-row md:px-16">
-
-  {/* Left Text */}
-  <div className="space-y-6 text-center md:w-1/2 md:text-left">
-    <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#D4AF37]">Our Fleet</p>
-    <h2 className="text-4xl font-semibold leading-tight tracking-tight text-white md:text-5xl">
-      Luxurious Fleet <br />
-      <span className="text-[#D4AF37]">For Your Journey</span>
-    </h2>
-
-    <p className="mx-auto max-w-md text-base leading-relaxed text-white/75 md:mx-0 md:text-lg">
-      Explore the vehicles available for chauffeur-driven travel across Atlanta
-      and the surrounding metropolitan area.
-    </p>
-
-    <button
-      type="button"
-      onClick={() => navigate("/fleet")}
-      className="lc-button"
+    <section
+      className="lc-fleet-showcase"
+      aria-labelledby="fleet-showcase-title"
     >
-      Explore our Fleet
-    </button>
-  </div>
+      <div className="lc-fleet-showcase__inner">
+        <Motion.header
+          key={enableReveal ? "fleet-header-reveal" : "fleet-header-static"}
+          initial={enableReveal ? { opacity: 0, y: 22 } : false}
+          whileInView={enableReveal ? { opacity: 1, y: 0 } : undefined}
+          viewport={{ once: true, amount: 0.3 }}
+          transition={enableReveal ? { duration: 0.65, ease: "easeOut" } : undefined}
+          className="lc-fleet-showcase__header"
+        >
+          <p className="lc-fleet-showcase__eyebrow">The Collection</p>
+          <h2 id="fleet-showcase-title" className="lc-fleet-showcase__title">
+            Our <span className="lc-fleet-showcase__title-accent">Fleet</span>
+          </h2>
+          <p className="lc-fleet-showcase__intro">
+            From executive SUVs and a full-size SUV to a Mercedes-Benz Sprinter
+            Van and a classic stretch limousine, explore the vehicles available
+            for chauffeur-driven travel across Atlanta and the surrounding
+            metropolitan area. Availability is confirmed for your travel date
+            when you book.
+          </p>
+        </Motion.header>
 
-  {/* Right Image + Thumbnails */}
-{/* Right Image Stack */}
-<div className=" w-full relative flex justify-center md:justify-end items-center
-                h-[260px] sm:h-[320px] md:h-[380px] lg:h-[420px]">
+        <div
+          id="fleet-showcase-track"
+          ref={scrollRef}
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Le Charlot Limousine fleet vehicles"
+          tabIndex={0}
+          onKeyDown={handleTrackKeyDown}
+          className="lc-fleet-showcase__track"
+        >
+          {fleetData.map((car, index) => {
+            const image = getVehicleImage(car);
 
-  {/* Fleet Lineup (Background) */}
-  <img
-    src="/images/fleet.jpeg"
-    alt="Le Charlot Limousine vehicle fleet"
-    className="absolute top-0 right-0 z-0 w-[95%] md:w-full rounded-full max-w-2xl
-               object-contain opacity-95 pointer-events-none
-               translate-y-0 md:-translate-y-2 lg:-translate-y-4"
-    loading="lazy"
-    decoding="async"
-  />
+            return (
+              <Motion.article
+                key={enableReveal ? `${car.id}-reveal` : car.id}
+                data-fleet-card
+                aria-label={car.name}
+                initial={enableReveal ? { opacity: 0, y: 26 } : false}
+                whileInView={enableReveal ? { opacity: 1, y: 0 } : undefined}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={
+                  enableReveal
+                    ? { duration: 0.55, delay: index === 0 ? 0.12 : 0.05 }
+                    : undefined
+                }
+                className="lc-fleet-showcase__card group"
+              >
+                <Link
+                  to={`/fleet/${car.slug}`}
+                  aria-label={`View ${car.name} details`}
+                  className="lc-fleet-showcase__card-link"
+                >
+                  <div className="lc-fleet-showcase__media">
+                    <img
+                      src={image.src}
+                      alt={image.alt}
+                      style={{ objectPosition: image.position }}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <div
+                      className="lc-fleet-showcase__media-shade"
+                      aria-hidden="true"
+                    />
 
-  {/* Featured Vehicle (Foreground) */}
-  {/* <img
-    src="/images/Chvy.png"
-    alt="Featured Vehicle"
-    className="absolute bottom-0 right-2 md:right-6 lg:right-10 z-10
-               w-[78%] sm:w-[70%] md:w-[62%] lg:w-[58%] max-w-xl
-               object-contain drop-shadow-2xl pointer-events-none
-               translate-y-2 md:translate-y-4"
-  /> */}
+                    <div className="lc-fleet-showcase__caption">
+                      <h3 className="lc-fleet-showcase__name">{car.name}</h3>
+                      <span
+                        className="lc-fleet-showcase__media-arrow"
+                        aria-hidden="true"
+                      >
+                        <ArrowUpRight size={20} />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              </Motion.article>
+            );
+          })}
+        </div>
 
-</div>
+        <div className="lc-fleet-showcase__controls">
+          <p className="lc-fleet-showcase__counter" aria-live="polite">
+            <span className="lc-fleet-showcase__counter-current">
+              {String(activeIndex + 1).padStart(2, "0")}
+            </span>
+            <span className="lc-fleet-showcase__counter-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="lc-fleet-showcase__counter-total">
+              {String(fleetData.length).padStart(2, "0")}
+            </span>
+          </p>
 
-</section>
+          <div
+            className="lc-fleet-showcase__dots"
+            role="group"
+            aria-label="Choose a vehicle"
+          >
+            {fleetData.map((car, index) => (
+              <button
+                key={car.id}
+                type="button"
+                onClick={() => goToVehicle(index)}
+                aria-label={`Show ${car.name}`}
+                aria-controls="fleet-showcase-track"
+                aria-current={activeIndex === index ? "true" : undefined}
+                className="lc-fleet-showcase__dot"
+              />
+            ))}
+          </div>
 
+          <div className="lc-fleet-showcase__arrows">
+            <button
+              type="button"
+              onClick={() => goToVehicle(activeIndex - 1)}
+              disabled={activeIndex === 0}
+              aria-label="Previous vehicle"
+              aria-controls="fleet-showcase-track"
+              className="lc-fleet-showcase__arrow-btn"
+            >
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goToVehicle(activeIndex + 1)}
+              disabled={activeIndex === fleetData.length - 1}
+              aria-label="Next vehicle"
+              aria-controls="fleet-showcase-track"
+              className="lc-fleet-showcase__arrow-btn"
+            >
+              <ChevronRight size={20} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="lc-fleet-showcase__footer">
+          <p className="lc-fleet-showcase__note">
+            Vehicle availability depends on your travel date and is confirmed
+            during the booking process. Need a custom arrangement or hourly
+            service? <Link to="/quote">Request a quote</Link>.
+          </p>
+          <Link
+            to="/fleet"
+            className="lc-button lc-button--outline lc-fleet-showcase__all"
+          >
+            Explore the full fleet
+            <ChevronRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    </section>
   );
 }
 

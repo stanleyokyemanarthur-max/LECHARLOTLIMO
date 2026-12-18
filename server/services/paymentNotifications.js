@@ -2,6 +2,8 @@ import Booking from "../models/Booking.js";
 import { sendEmail } from "../lib/sendEmail.js";
 import { emailShell } from "../lib/emailShell.js";
 import { escapeHtml, getBookingContact } from "../utils/bookingContact.js";
+import { getBookingServiceLabel } from "../config/bookingServices.js";
+import { adminSmsRecipients, sendSms } from "./smsNotifications.js";
 
 const adminRecipients = () =>
   (process.env.ADMIN_EMAIL || "")
@@ -11,7 +13,9 @@ const adminRecipients = () =>
 
 export const sendPaymentNotifications = async (booking, { requiresReview = false } = {}) => {
   const contact = getBookingContact(booking);
-  const bookingRef = booking._id.toString();
+  const bookingRef = booking.bookingNumber || booking._id.toString();
+  const serviceLabel = getBookingServiceLabel(booking.serviceType);
+  const vehicleLabel = booking.carSnapshot?.name || booking.car?.name || "N/A";
   const reviewNote = requiresReview
     ? "This payment arrived after the booking was cancelled or expired. Manual review is required."
     : "This reservation is awaiting admin confirmation.";
@@ -27,6 +31,8 @@ export const sendPaymentNotifications = async (booking, { requiresReview = false
           <p>A customer has completed payment. ${escapeHtml(reviewNote)}</p>
           <table style="width:100%;border-collapse:collapse;">
             <tr><td><strong>Booking:</strong></td><td>${escapeHtml(bookingRef)}</td></tr>
+            <tr><td><strong>Service:</strong></td><td>${escapeHtml(serviceLabel)}</td></tr>
+            <tr><td><strong>Vehicle:</strong></td><td>${escapeHtml(vehicleLabel)}</td></tr>
             <tr><td><strong>Customer:</strong></td><td>${escapeHtml(contact.name || "Guest")}</td></tr>
             <tr><td><strong>Email:</strong></td><td>${escapeHtml(contact.email || "N/A")}</td></tr>
             <tr><td><strong>Phone:</strong></td><td>${escapeHtml(contact.phone || "N/A")}</td></tr>
@@ -42,6 +48,11 @@ export const sendPaymentNotifications = async (booking, { requiresReview = false
         { _id: booking._id },
         { $set: { "notificationFlags.paymentReceivedNotifiedAdmin": true } }
       );
+
+      const adminSmsBody = `Le Charlot Limousine: payment received for ${bookingRef} (${serviceLabel}). Total $${Number(booking.totalPrice || 0).toFixed(2)}.`;
+      for (const to of adminSmsRecipients()) {
+        await sendSms({ to, body: adminSmsBody });
+      }
     }
 
     if (contact.email && !booking.notificationFlags?.paymentReceivedNotifiedUser) {
@@ -55,6 +66,8 @@ export const sendPaymentNotifications = async (booking, { requiresReview = false
           <p>Your reservation is currently <strong style="color:#f2d27a;">${requiresReview ? "under review" : "awaiting confirmation"}</strong> from our operations team.</p>
           <div style="background:#1b1812;border:1px solid rgba(255,215,120,0.15);border-radius:10px;padding:20px;margin-top:20px;">
             <p><strong>Booking ID:</strong> ${escapeHtml(bookingRef)}</p>
+            <p><strong>Service:</strong> ${escapeHtml(serviceLabel)}</p>
+            <p><strong>Vehicle:</strong> ${escapeHtml(vehicleLabel)}</p>
             <p><strong>Pickup:</strong> ${escapeHtml(booking.pickupLocation)}</p>
             <p><strong>Dropoff:</strong> ${escapeHtml(booking.dropoffLocation)}</p>
             <p><strong>Date:</strong> ${escapeHtml(new Date(booking.pickupDate).toLocaleString())}</p>
@@ -67,6 +80,13 @@ export const sendPaymentNotifications = async (booking, { requiresReview = false
         { _id: booking._id },
         { $set: { "notificationFlags.paymentReceivedNotifiedUser": true } }
       );
+
+      if (contact.phone) {
+        await sendSms({
+          to: contact.phone,
+          body: `Le Charlot Limousine: payment received for reservation ${bookingRef}. Your reservation is awaiting confirmation from our team.`,
+        });
+      }
     }
   } catch (emailErr) {
     console.error("Payment notification failed:", emailErr.message);

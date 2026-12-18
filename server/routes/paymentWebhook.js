@@ -12,6 +12,7 @@ import { isBookingPaymentExpired } from "../services/bookingDeadlines.js";
 import { expireBooking } from "../services/bookingExpiry.js";
 import { recordVerifiedPayment } from "../services/paymentFinalization.js";
 import { sendPaymentNotifications, sendExpiryNotification } from "../services/paymentNotifications.js";
+import { notifyPaymentFailed } from "../services/bookingNotifications.js";
 import { releaseRewardForBooking } from "../services/rewardLifecycle.js";
 
 dotenv.config();
@@ -80,6 +81,31 @@ const processExpiredSession = async (session) => {
   await expireBooking(booking);
 };
 
+const processFailedSession = async (session) => {
+  const bookingId = session.metadata?.bookingId;
+  if (!bookingId) throw httpError(400, "Missing booking reference");
+
+  const booking = await Booking.findById(bookingId).populate("user", "name email phone");
+  if (!booking) throw httpError(400, "Booking not found");
+  if (!stripeSessionMatchesBooking(session, booking)) {
+    throw httpError(400, "Stripe session does not match the booking");
+  }
+  if (booking.paymentProvider && booking.paymentProvider !== "stripe") {
+    throw httpError(409, "Booking is linked to another payment provider");
+  }
+  // A failure event must never mark a paid booking as failed or cancel a hold.
+  if (booking.paymentStatus === "paid" || booking.isPaid) {
+    return;
+  }
+  if (["cancelled", "expired"].includes(booking.status)) {
+    return;
+  }
+
+  await notifyPaymentFailed(booking, {
+    reason: "Stripe reported that the payment did not complete.",
+  });
+};
+
 router.post("/", async (req, res) => {
   const sig = req.headers["stripe-signature"];
   let event;
@@ -98,6 +124,7 @@ router.post("/", async (req, res) => {
   if (![
     "checkout.session.completed",
     "checkout.session.expired",
+    "checkout.session.async_payment_failed",
   ].includes(event.type)) {
     return res.json({ received: true });
   }
@@ -111,6 +138,8 @@ router.post("/", async (req, res) => {
 
     if (event.type === "checkout.session.completed") {
       await processCompletedSession(event.data.object);
+    } else if (event.type === "checkout.session.async_payment_failed") {
+      await processFailedSession(event.data.object);
     } else {
       await processExpiredSession(event.data.object);
     }

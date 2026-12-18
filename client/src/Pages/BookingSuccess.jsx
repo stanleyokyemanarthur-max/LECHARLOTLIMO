@@ -4,6 +4,7 @@ import { motion as Motion } from "framer-motion";
 import { ArrowRight, CheckCircle2, Home, XCircle } from "lucide-react";
 import { useSelector } from "react-redux";
 import { API_ORIGIN } from "../config/api";
+import { getBookingServiceLabel } from "../data/bookingServices";
 import { clearBookingDraft } from "../utils/bookingDraft";
 import {
   getGuestBookingHeaders,
@@ -276,6 +277,10 @@ function BookingSuccess() {
             <span className="font-mono">{reference}</span>
           </p>
           <div className="space-y-2">
+            <p>
+              <span className="font-semibold text-gray-900">Service: </span>
+              {booking.serviceLabel || getBookingServiceLabel(booking.serviceType)}
+            </p>
             <p>
               <span className="font-semibold text-gray-900">Vehicle: </span>
               {booking.carSnapshot?.name || booking.car?.name || "Luxury Vehicle"}

@@ -50,6 +50,20 @@ const fixedPages = [
       "Explore Le Charlot Limousine vehicles and compare passenger capacity, luggage space and comfort features.",
     image: "/images/escasuv.jpg",
   },
+  {
+    path: "/quote",
+    title: "Request a Quote | Le Charlot Limousine",
+    description:
+      "Request a tailored quote for hourly chauffeur service, custom itineraries, groups and special events across Metro Atlanta.",
+    image: "/images/cinema.png",
+  },
+  {
+    path: "/policies",
+    title: "Booking & Payment Policies | Le Charlot Limousine",
+    description:
+      "Review booking, payment and cancellation information for Le Charlot Limousine reservations before you book.",
+    image: "/images/cinema.png",
+  },
 ];
 
 export const publicPageMetadata = Object.freeze([

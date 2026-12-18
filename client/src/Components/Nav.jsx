@@ -130,16 +130,27 @@ function Nav() {
           ))}
 
           {!userInfo ? (
-            <li>
-              {/* Prominent BOOK NOW button */}
-              <NavLink
-                to="/reserve"
-                onClick={closeMobile}
-                className="btn btn-gold btn--hero text-sm font-bold uppercase rounded-full"
-              >
-                Book Now
-              </NavLink>
-            </li>
+            <>
+              <li className="w-full lg:w-auto">
+                <NavLink
+                  to="/login"
+                  onClick={closeMobile}
+                  className="lc-button lc-button--outline w-full justify-center lg:w-auto"
+                >
+                  Login
+                </NavLink>
+              </li>
+              <li className="w-full lg:w-auto">
+                {/* Prominent BOOK NOW button */}
+                <NavLink
+                  to="/reserve"
+                  onClick={closeMobile}
+                  className="lc-button lc-button--large w-full justify-center lg:w-auto"
+                >
+                  Book Now
+                </NavLink>
+              </li>
+            </>
           ) : (
             <li className="relative flex items-center gap-3 mb-2 lg:mb-0" ref={dropdownRef}>
               {userRole === "customer" && <RewardsIcon />}
@@ -202,17 +213,6 @@ function Nav() {
                         </button>
                       </li>
 
-                      {/* <li
-                        onClick={() => {
-                          navigate("/enableauthenticator");
-                          setIsDropdownOpen(false);
-                          closeMobile();
-                        }}
-                        className="px-4 py-3 hover:bg-white/10 cursor-pointer text-sm transition-all flex items-center gap-2"
-                      >
-                        <i className="ri-shield-keyhole-line"></i> Enable Authenticator
-                      </li> */}
-
                       <li>
                         <button
                           type="button"
@@ -238,17 +238,6 @@ function Nav() {
                           <i className="ri-calendar-line" aria-hidden="true"></i> My Bookings
                         </button>
                       </li>
-
-                      {/* <li
-                        onClick={() => {
-                          navigate("/enableauthenticator");
-                          setIsDropdownOpen(false);
-                          closeMobile();
-                        }}
-                        className="px-4 py-3 hover:bg-white/10 cursor-pointer text-sm transition-all flex items-center gap-2"
-                      >
-                        <i className="ri-shield-keyhole-line"></i> Enable Authenticator
-                      </li> */}
 
                       <li>
                         <button

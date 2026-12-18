@@ -1,7 +1,27 @@
 // validators/bookingValidator.js
 import { body } from "express-validator";
+import {
+  getBookingService,
+  normalizeBookingServiceKey,
+} from "../config/bookingServices.js";
 
 export const bookingValidationRules = [
+  body("serviceType")
+    .optional({ values: "falsy" })
+    .isString().withMessage("Service type must be text")
+    .bail()
+    .custom((value) => {
+      const key = normalizeBookingServiceKey(value);
+      if (!key) {
+        throw new Error("Unsupported service type");
+      }
+      const service = getBookingService(key);
+      if (service?.quoteOnly) {
+        throw new Error("This service requires a quote request and cannot be booked online");
+      }
+      return true;
+    }),
+
   body("car")
     .notEmpty().withMessage("Car ID is required")
     .isMongoId().withMessage("Invalid Car ID"),
@@ -19,6 +39,13 @@ export const bookingValidationRules = [
       }
       return true;
     }),
+
+  body("specialRequests")
+    .optional({ values: "falsy" })
+    .isString().withMessage("Additional requirements must be text")
+    .bail()
+    .trim()
+    .isLength({ max: 500 }).withMessage("Additional requirements must be 500 characters or fewer"),
 
   body("pickupDate")
     .notEmpty().withMessage("Pickup date is required")

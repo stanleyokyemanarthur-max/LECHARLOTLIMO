@@ -4,6 +4,7 @@ import { useDispatch } from "react-redux";
 import {
   ArrowLeftCircle,
   CarFront,
+  FileText,
   Gift,
   LayoutDashboard,
   LogOut,
@@ -27,6 +28,7 @@ const navigationGroups = [
     items: [
       { label: "Overview", path: "/admin/dashboard", icon: LayoutDashboard },
       { label: "Bookings", path: "/admin/bookings", icon: CarFront },
+      { label: "Quote requests", path: "/admin/quotes", icon: FileText },
     ],
   },
   {

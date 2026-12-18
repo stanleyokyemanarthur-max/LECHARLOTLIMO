@@ -24,6 +24,7 @@
     { "source": "/admin/dashboard", "destination": "/spa" },
     { "source": "/admin/design-system", "destination": "/spa" },
     { "source": "/admin/bookings", "destination": "/spa" },
+    { "source": "/admin/quotes", "destination": "/spa" },
     { "source": "/admin/users", "destination": "/spa" },
     { "source": "/admin/cars", "destination": "/spa" },
     { "source": "/admin/broadcast", "destination": "/spa" },

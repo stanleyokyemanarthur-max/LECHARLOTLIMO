@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { API_ORIGIN } from "../config/api";
 import { motion as Motion, AnimatePresence } from "framer-motion";
 import { useSelector, useDispatch } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { setEstimate, setSelectedCar, setTripData } from "../slices/bookingSlice";
 import axios from "axios";
 import dayjs from "dayjs";
+import { getBookingServiceLabel } from "../data/bookingServices";
 import {
   findAvailableDraftVehicle,
   isBookingTripComplete,
@@ -20,6 +21,26 @@ import {
   TrendingDown,
   Banknote
 } from "lucide-react";
+
+const normalizeVehicleToken = (value) =>
+  typeof value === "string"
+    ? value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+    : "";
+
+const vehicleMatchesPreference = (car, preferredToken) => {
+  if (!preferredToken) return false;
+  const candidates = [
+    normalizeVehicleToken(car?.name),
+    normalizeVehicleToken(car?.fleetKey),
+  ].filter(Boolean);
+  return candidates.some(
+    (token) =>
+      token === preferredToken ||
+      token.includes(preferredToken) ||
+      (token.length >= 4 && preferredToken.includes(token)),
+  );
+};
+
 export default function SelectCar() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -35,6 +56,34 @@ export default function SelectCar() {
   const [estimates, setEstimates] = useState({});
   const [readyCarId, setReadyCarId] = useState(null);
   const restoreAttempted = useRef(false);
+
+  const serviceLabel = getBookingServiceLabel(tripData?.serviceType);
+  const preferredToken = normalizeVehicleToken(tripData?.preferredVehicle);
+  const passengersNeeded = Number(tripData?.passengers) || 0;
+
+  const eligibleCars = useMemo(
+    () =>
+      cars.filter((car) => {
+        const available = Number(car?.availableUnits) > 0 && !car?.isSoldOut;
+        const seats = Number(car?.seats);
+        const seatsOk =
+          !passengersNeeded ||
+          !Number.isFinite(seats) ||
+          seats <= 0 ||
+          seats >= passengersNeeded;
+        return available && seatsOk;
+      }),
+    [cars, passengersNeeded],
+  );
+
+  const visibleCars = useMemo(() => {
+    if (!preferredToken) return eligibleCars;
+    return [...eligibleCars].sort(
+      (a, b) =>
+        Number(vehicleMatchesPreference(b, preferredToken)) -
+        Number(vehicleMatchesPreference(a, preferredToken)),
+    );
+  }, [eligibleCars, preferredToken]);
 
   useEffect(() => {
     if (tripData) return;
@@ -192,7 +241,10 @@ export default function SelectCar() {
 
     restoreAttempted.current = true;
     const availableCar = findAvailableDraftVehicle(cars, draft.selectedCarId);
-    if (!availableCar) {
+    const isEligible = Boolean(
+      availableCar && eligibleCars.some((car) => car._id === availableCar._id),
+    );
+    if (!isEligible) {
       try {
         saveBookingDraft({
           tripData,
@@ -208,7 +260,7 @@ export default function SelectCar() {
       return;
     }
     handleSelect(availableCar);
-  }, [cars, error, loading, tripData]);
+  }, [cars, eligibleCars, error, loading, tripData]);
 
   if (!tripData) {
     return (
@@ -244,13 +296,20 @@ export default function SelectCar() {
 
         {/* TRIP SUMMARY */}
         <div className="bg-[#1E1E1E] rounded-xl p-4 mb-8 text-sm text-gray-300 grid md:grid-cols-2 gap-3">
+          <p><span className="text-[#D4AF37] font-semibold">Service:</span> {serviceLabel}</p>
+          <p><span className="text-[#D4AF37] font-semibold">Trip type:</span> {tripData.tripType === "roundTrip" ? "Round Trip" : "One Way"}</p>
           <p><span className="text-[#D4AF37] font-semibold">Pickup:</span> {tripData.pickupLocation}</p>
           <p><span className="text-[#D4AF37] font-semibold">Drop-off:</span> {tripData.dropoffLocation}</p>
-          <p><span className="text-[#D4AF37] font-semibold">Pickup:</span> {format(tripData.pickupDate)}</p>
-          <p><span className="text-[#D4AF37] font-semibold">Drop-off:</span> {format(tripData.dropoffDate)}</p>
+          <p><span className="text-[#D4AF37] font-semibold">Pickup time:</span> {format(tripData.pickupDate)}</p>
+          <p><span className="text-[#D4AF37] font-semibold">Estimated arrival:</span> {format(tripData.dropoffDate)}</p>
           <p><span className="text-[#D4AF37] font-semibold">Passengers:</span> {tripData.passengers || "—"}</p>
           <p><span className="text-[#D4AF37] font-semibold">Luggage:</span> {tripData.luggage || "—"}</p>
-          <p><span className="text-[#D4AF37] font-semibold">Distance:</span> {tripData.distance?.toFixed(2)} mi</p>
+          <p><span className="text-[#D4AF37] font-semibold">Distance:</span> {tripData.distance != null ? `${Number(tripData.distance).toFixed(2)} mi` : "—"}</p>
+          {tripData.flightNumber && (
+            <p>
+              <span className="text-[#D4AF37] font-semibold">Flight:</span> {tripData.flightNumber}
+            </p>
+          )}
           {tripData.tripType === "roundTrip" && (
             <>
               <p>
@@ -271,7 +330,7 @@ export default function SelectCar() {
                 <span className="text-[#D4AF37] font-semibold">
                   Return Distance:
                 </span>{" "}
-                {tripData.returnDistance?.toFixed(2)} mi
+                {tripData.returnDistance != null ? `${Number(tripData.returnDistance).toFixed(2)} mi` : "—"}
               </p>
               <p>
                 <span className="text-[#D4AF37] font-semibold">
@@ -280,14 +339,6 @@ export default function SelectCar() {
                 {format(tripData.returnDate)}
               </p>
 
-              {tripData.flightNumber && (
-                <p>
-                  <span className="text-[#D4AF37] font-semibold">
-                    Flight:
-                  </span>{" "}
-                  {tripData.flightNumber}
-                </p>
-              )}
               {tripData.returnFlightNumber && (
                 <p>
                   <span className="text-[#D4AF37] font-semibold">
@@ -298,21 +349,63 @@ export default function SelectCar() {
               )}
             </>
           )}
+          {tripData.specialRequests && (
+            <p className="md:col-span-2">
+              <span className="text-[#D4AF37] font-semibold">Additional requirements:</span> {tripData.specialRequests}
+            </p>
+          )}
         </div>
 
         {/* STATES */}
         {loading ? (
           <p className="text-gray-400">Loading vehicles…</p>
         ) : error ? (
-          <p className="text-red-500">{error}</p>
-        ) : cars.length === 0 ? (
-          <p className="text-gray-400">No vehicles available.</p>
+          <p role="alert" className="text-red-400">{error}</p>
+        ) : visibleCars.length === 0 ? (
+          <div className="rounded-xl border border-[#333] bg-[#1E1E1E] p-6 text-gray-300">
+            <p className="font-semibold text-white">
+              {cars.length === 0
+                ? "No vehicles are currently listed."
+                : "No vehicles are available for this trip."}
+            </p>
+            <p className="mt-2 text-sm text-gray-400">
+              {cars.length === 0
+                ? "Our fleet could not be loaded right now. Please contact us or request a quote and our team will help."
+                : "Every matching vehicle is already reserved for the selected time, or does not seat the number of passengers requested. Try different times or request a quote and our team will follow up."}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link
+                to={`/quote?service=${encodeURIComponent(tripData.serviceType || "general")}`}
+                className="rounded-full border border-[#D4AF37] px-5 py-2 text-sm font-semibold text-[#D4AF37] transition hover:bg-[#D4AF37]/10"
+              >
+                Request a Quote
+              </Link>
+              <a
+                href="tel:+14044053738"
+                className="rounded-full border border-[#444] px-5 py-2 text-sm font-semibold text-white transition hover:border-[#D4AF37]"
+              >
+                Call (404) 405-3738
+              </a>
+              <Link
+                to="/reserve"
+                className="rounded-full border border-[#444] px-5 py-2 text-sm font-semibold text-white transition hover:border-[#D4AF37]"
+              >
+                Change trip details
+              </Link>
+            </div>
+          </div>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {cars.map((car) => {
+          <div>
+            <p className="mb-4 text-sm text-gray-400">
+              {visibleCars.length} {visibleCars.length === 1 ? "vehicle" : "vehicles"} available for {format(tripData.pickupDate)}
+              {passengersNeeded ? ` and ${passengersNeeded} ${passengersNeeded === 1 ? "passenger" : "passengers"}` : ""}.
+            </p>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {visibleCars.map((car) => {
               const estimate = estimates[car._id];
               const isActive = activeCarId === car._id;
               const isLoading = loadingCarId === car._id;
+              const isPreferred = vehicleMatchesPreference(car, preferredToken);
 
               const outbound = estimate?.outbound;
               const returnTrip = estimate?.return;
@@ -361,16 +454,25 @@ export default function SelectCar() {
                 <Motion.div
                   key={car._id}
                   whileHover={{ scale: 1.03 }}
-                  className={`bg-[#1E1E1E] rounded-xl overflow-hidden border flex flex-col transition ${isActive
+                  className={`group bg-[#1E1E1E] rounded-xl overflow-hidden border flex flex-col transition ${isActive
                     ? "border-[#D4AF37] shadow-[0_0_25px_rgba(212,175,55,0.25)]"
-                    : "border-[#333]"
+                    : isPreferred
+                      ? "border-[#D4AF37]/60"
+                      : "border-[#333]"
                     }`}
                 >
-                  <img
-                    src={car.image}
-                    className="h-44 w-full object-cover"
-                    alt={car.name}
-                  />
+                  <div className="relative overflow-hidden">
+                    <img
+                      src={car.image}
+                      className="h-44 w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      alt={car.name}
+                    />
+                    {isPreferred && (
+                      <span className="absolute left-3 top-3 rounded-full bg-black/80 px-3 py-1 text-xs font-semibold text-[#D4AF37] border border-[#D4AF37]/50">
+                        Your preferred vehicle
+                      </span>
+                    )}
+                  </div>
 
                   <div className="p-4 flex flex-col flex-1 justify-between">
                     {/* INFO */}
@@ -513,6 +615,7 @@ export default function SelectCar() {
                 </Motion.div>
               );
             })}
+            </div>
           </div>
         )}
       </Motion.div>

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { BOOKING_SERVICE_KEYS } from "../config/bookingServices.js";
 
 const bookingSchema = new mongoose.Schema(
   {
@@ -124,6 +125,13 @@ const bookingSchema = new mongoose.Schema(
     // TRIP DETAILS
     // =========================
 
+    serviceType: {
+      type: String,
+      enum: BOOKING_SERVICE_KEYS,
+      default: "general",
+      index: true,
+    },
+
     tripType: {
       type: String,
       enum: ["oneWay", "roundTrip"],
@@ -166,6 +174,13 @@ const bookingSchema = new mongoose.Schema(
     flightNumber: {
       type: String,
       default: null,
+    },
+
+    specialRequests: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
     },
 
     passengers: {
@@ -499,6 +514,31 @@ const bookingSchema = new mongoose.Schema(
       },
 
       paymentReceivedNotifiedAdmin: {
+        type: Boolean,
+        default: false,
+      },
+
+      bookingCreatedNotifiedAdmin: {
+        type: Boolean,
+        default: false,
+      },
+
+      bookingCreatedNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      cancellationNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      paymentFailedNotifiedUser: {
+        type: Boolean,
+        default: false,
+      },
+
+      paymentFailedNotifiedAdmin: {
         type: Boolean,
         default: false,
       },

@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { API_ORIGIN } from "../config/api";
+import { getBookingServiceLabel } from "../data/bookingServices";
 import PayPalButton from "../Components/PayPalButtons";
 import {
   clearGuestBookingAccess,
@@ -295,7 +296,11 @@ function GuestBooking() {
               <h2 className="mb-4 text-lg font-semibold text-[#D4AF37]">Trip Summary</h2>
               <div className="space-y-4 text-sm text-gray-300">
                 <div className="rounded-xl border border-[#2a2a2a] bg-[#111111] p-4">
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Service</p>
                   <p className="font-semibold text-white">
+                    {booking.serviceLabel || getBookingServiceLabel(booking.serviceType)}
+                  </p>
+                  <p className="mt-2 font-semibold text-white">
                     {booking.carSnapshot?.name || booking.car?.name || "Luxury Vehicle"}
                   </p>
                   <p className="mt-1 text-gray-400">
@@ -344,6 +349,13 @@ function GuestBooking() {
                     {booking.luggage ?? 0} luggage
                   </p>
                 </div>
+
+                {booking.specialRequests && (
+                  <div className="rounded-xl border border-[#2a2a2a] bg-[#111111] p-4">
+                    <p className="text-xs uppercase tracking-wide text-gray-500">Additional requirements</p>
+                    <p className="mt-1">{booking.specialRequests}</p>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between border-t border-[#2a2a2a] pt-4">
                   <span className="text-gray-400">Total</span>

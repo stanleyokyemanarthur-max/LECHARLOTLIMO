@@ -1,3 +1,5 @@
+import { getBookingServiceLabel, normalizeBookingServiceKey } from "../config/bookingServices.js";
+
 const toId = (value) => {
   if (!value) return null;
   if (typeof value === "string") return value;
@@ -38,11 +40,14 @@ const serializeBase = (booking) => {
     carSnapshot: safeCarSnapshot(value.carSnapshot),
     driver: toId(value.driver),
     driverStatus: value.driverStatus || "unassigned",
+    serviceType: normalizeBookingServiceKey(value.serviceType) || "general",
+    serviceLabel: getBookingServiceLabel(value.serviceType),
     pickupLocation: value.pickupLocation,
     dropoffLocation: value.dropoffLocation,
     pickupIsAirport: Boolean(value.pickupIsAirport),
     dropoffIsAirport: Boolean(value.dropoffIsAirport),
     flightNumber: value.flightNumber || null,
+    specialRequests: value.specialRequests || "",
     passengers: value.passengers ?? 1,
     luggage: value.luggage ?? 0,
     pickupDate: value.pickupDate,

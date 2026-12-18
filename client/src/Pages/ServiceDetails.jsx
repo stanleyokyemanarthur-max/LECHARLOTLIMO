@@ -1,6 +1,10 @@
 import React from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import ChauffeurData from "../data/chauffeurData.js";
+import {
+  getServiceBookingPath,
+  normalizeBookingServiceKey,
+} from "../data/bookingServices";
 
 function ServiceDetails() {
   const { slug } = useParams();
@@ -13,6 +17,14 @@ function ServiceDetails() {
       </div>
     );
 
+
+  const bookingServiceKey = normalizeBookingServiceKey(service.slug) || "general";
+  const bookingPath = getServiceBookingPath(service.slug);
+  const quotePath = `/quote?service=${encodeURIComponent(bookingServiceKey)}`;
+  const ctaTarget =
+    !service.hero.cta || service.hero.cta.link === "/reserve" || service.hero.cta.link === "/booking"
+      ? bookingPath
+      : service.hero.cta.link;
 
   const SITE_URL = "https://www.lecharlotlimousine.com";
 
@@ -66,7 +78,7 @@ function ServiceDetails() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(serviceStructuredData)
+          __html: JSON.stringify(serviceStructuredData).replace(/</g, "\\u003c")
         }}
       />
 
@@ -80,12 +92,20 @@ function ServiceDetails() {
             ))}
           </div>
           {service.hero.cta && (
-            <a
-              href={service.hero.cta.link}
-              className="inline-block btn btn-gold text-black font-semibold px-6 py-3 rounded hover:bg-[#D4AF37] transition mt-4"
-            >
-              {service.hero.cta.text}
-            </a>
+            <div className="mt-4 flex flex-wrap justify-center lg:justify-start gap-3">
+              <Link
+                to={ctaTarget}
+                className="inline-block btn btn-gold text-black font-semibold px-6 py-3 rounded hover:bg-[#D4AF37] transition"
+              >
+                {service.hero.cta.text}
+              </Link>
+              <Link
+                to={quotePath}
+                className="inline-block border border-[#D4AF37]/60 text-[#D4AF37] font-semibold px-6 py-3 rounded hover:bg-[#D4AF37]/10 transition"
+              >
+                Request a Quote
+              </Link>
+            </div>
           )}
         </div>
         <div className="lg:w-1/2 max-w-xl mx-auto">

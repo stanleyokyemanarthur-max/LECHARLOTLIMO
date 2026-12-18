@@ -147,6 +147,10 @@ export default function AdminBookings() {
       const contact = contactFor(booking);
       return [
         booking._id,
+        booking.bookingNumber,
+        booking.serviceLabel,
+        booking.serviceType,
+        booking.specialRequests,
         booking.car?.name,
         booking.carSnapshot?.name,
         booking.pickupLocation,
@@ -258,12 +262,23 @@ export default function AdminBookings() {
         label: "Vehicle / route",
         render: (booking) => (
           <div className="min-w-36">
-            <p className="font-medium text-[var(--admin-text)]">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--admin-text-subtle)]">
+              {booking.serviceLabel || titleCase(booking.serviceType)}
+            </p>
+            <p className="mt-0.5 font-medium text-[var(--admin-text)]">
               {booking.car?.name || booking.carSnapshot?.name || "Vehicle"}
             </p>
             <p className="mt-1 max-w-56 truncate text-xs text-[var(--admin-text-subtle)]">
               {booking.pickupLocation || "Pickup"} → {booking.dropoffLocation || "Drop-off"}
             </p>
+            {booking.specialRequests && (
+              <p
+                className="mt-1 max-w-56 truncate text-xs text-[var(--admin-text-muted)]"
+                title={booking.specialRequests}
+              >
+                Notes: {booking.specialRequests}
+              </p>
+            )}
           </div>
         ),
       },

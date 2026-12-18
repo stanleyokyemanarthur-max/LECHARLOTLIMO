@@ -6,6 +6,7 @@ import { useSelector } from "react-redux";
 import { CalendarDays, CarFront, MapPin, RefreshCw } from "lucide-react";
 
 import { API_ORIGIN } from "../config/api";
+import { getBookingServiceLabel } from "../data/bookingServices";
 import {
   AdminBadge,
   AdminButton,
@@ -341,6 +342,10 @@ function MyBookingsContent() {
                           )}
 
                           <div className="space-y-3 text-sm">
+                            <p className="text-[var(--admin-text-muted)]">
+                              <span className="text-[var(--admin-text-subtle)]">Service · </span>
+                              {booking.serviceLabel || getBookingServiceLabel(booking.serviceType)}
+                            </p>
                             <div className="flex items-start gap-2">
                               <MapPin className="mt-0.5 shrink-0 text-[var(--admin-gold)]" size={16} aria-hidden="true" />
                               <p className="break-words text-[var(--admin-text-muted)]">

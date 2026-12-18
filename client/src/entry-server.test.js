@@ -20,6 +20,8 @@ let publicRoutes;
 let publicPageMetadata;
 let outputDirectory;
 let servicesData;
+let chauffeurData;
+let fleetData;
 let SelectCar;
 let DriverDashboard;
 let MyBookings;
@@ -49,13 +51,15 @@ before(async () => {
     "/src/Pages/MyBookings.jsx",
   ));
 
-  const [{ default: serviceEntries }, { default: chauffeurData }, { default: fleetData }] =
+  const [{ default: serviceEntries }, { default: chauffeurEntries }, { default: fleetEntries }] =
     await Promise.all([
       viteServer.ssrLoadModule("/src/data/servicesData.js"),
       viteServer.ssrLoadModule("/src/data/chauffeurData.js"),
       viteServer.ssrLoadModule("/src/data/fleetData.js"),
     ]);
   servicesData = serviceEntries;
+  chauffeurData = chauffeurEntries;
+  fleetData = fleetEntries;
 
   publicRoutes = [
     "/",
@@ -63,7 +67,9 @@ before(async () => {
     "/contact",
     "/services",
     "/fleet",
-    ...serviceEntries.map(({ slug }) => `/services/${slug}`),
+    "/quote",
+    "/policies",
+    ...servicesData.map(({ slug }) => `/services/${slug}`),
     ...chauffeurData.map(({ slug }) => `/service/${slug}`),
     ...fleetData.map(({ slug }) => `/fleet/${slug}`),
   ];
@@ -238,15 +244,49 @@ test("public route metadata is unique and excludes transactional pages", () => {
   const paths = publicPageMetadata.map(({ path }) => path);
   const canonicals = publicPageMetadata.map(({ canonical }) => canonical);
   const titles = publicPageMetadata.map(({ title }) => title);
+  const expectedPaths = [
+    "/",
+    "/about",
+    "/contact",
+    "/services",
+    "/fleet",
+    "/quote",
+    "/policies",
+    ...servicesData.map(({ slug }) => `/services/${slug}`),
+    ...chauffeurData.map(({ slug }) => `/service/${slug}`),
+    ...fleetData.map(({ slug }) => `/fleet/${slug}`),
+  ];
 
   assert.equal(new Set(paths).size, paths.length);
   assert.equal(new Set(canonicals).size, canonicals.length);
   assert.equal(new Set(titles).size, titles.length);
-  assert.equal(paths.length, 28);
+  assert.deepEqual(paths, expectedPaths);
+  assert.ok(paths.includes("/quote"));
+  assert.ok(paths.includes("/policies"));
   assert.ok(paths.includes("/service/wine-tours"));
   assert.ok(paths.includes("/services/festival-event-transportation"));
   assert.ok(paths.includes("/fleet/stretch-limo-10"));
   assert.ok(paths.every((path) => !/\/(reserve|admin|login|booking-success)(\/|$)/.test(path)));
+
+  assert.ok(
+    publicPageMetadata.every(
+      ({ path, canonical, description, imageUrl }) =>
+        Boolean(description) &&
+        canonical ===
+          new URL(path, "https://www.lecharlotlimousine.com/").toString() &&
+        imageUrl.startsWith("https://www.lecharlotlimousine.com/"),
+    ),
+  );
+
+  for (const [path, expectedTitle] of [
+    ["/quote", "Request a Quote | Le Charlot Limousine"],
+    ["/policies", "Booking & Payment Policies | Le Charlot Limousine"],
+  ]) {
+    const page = publicPageMetadata.find((entry) => entry.path === path);
+    assert.ok(page, `${path} metadata must exist`);
+    assert.equal(page.title, expectedTitle);
+    assert.equal(page.canonical, `https://www.lecharlotlimousine.com${path}`);
+  }
 });
 
 test("the six previously broken service CTAs still target the existing reserve route", () => {
@@ -286,6 +326,14 @@ test("build output has route-specific HTML, noindex SPA shell, sitemap and 404",
   const fleetPage = await readFile(join(outputDirectory, "fleet.html"), "utf8");
   assert.match(fleetPage, /"@type":"Vehicle"/);
   assert.match(fleetPage, /<title>Luxury Chauffeur Fleet in Atlanta \| Le Charlot Limousine<\/title>/);
+
+  const quotePage = await readFile(join(outputDirectory, "quote.html"), "utf8");
+  assert.match(quotePage, /<title>Request a Quote \| Le Charlot Limousine<\/title>/);
+  assert.match(quotePage, /rel="canonical" href="https:\/\/www\.lecharlotlimousine\.com\/quote"/);
+
+  const policiesPage = await readFile(join(outputDirectory, "policies.html"), "utf8");
+  assert.match(policiesPage, /<title>Booking &amp; Payment Policies \| Le Charlot Limousine<\/title>/);
+  assert.match(policiesPage, /rel="canonical" href="https:\/\/www\.lecharlotlimousine\.com\/policies"/);
 
   const spaShell = await readFile(join(outputDirectory, "spa.html"), "utf8");
   assert.match(spaShell, /name="robots" content="noindex, nofollow"/);

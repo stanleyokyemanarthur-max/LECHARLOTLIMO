@@ -43,6 +43,8 @@ const ReservationForm = lazy(() => import("./Pages/ReservationForm.jsx"));
 const ReservationPage = lazy(() => import("./Pages/ReservationPage.jsx"));
 const SelectCar = lazy(() => import("./Pages/SelectCar.jsx"));
 const FleetPage = lazy(() => import("./Pages/FleetPage.jsx"));
+const QuotePage = lazy(() => import("./Pages/QuotePage.jsx"));
+const Policies = lazy(() => import("./Pages/Policies.jsx"));
 const FleetDetails = lazy(() => import("./Pages/FleetDetails.jsx"));
 const Services = lazy(() => import("./Pages/Services.jsx"));
 const ServiceDetails = lazy(() => import("./Pages/ServiceDetails.jsx"));
@@ -56,6 +58,7 @@ const LostAuthenticator = lazy(() => import("./Pages/LostAuthenticator.jsx"));
 const AdminBroadcast = lazy(() => import("./Pages/admin/AdminBroadcast.jsx"));
 const AdminRewardsPage = lazy(() => import("./Pages/admin/adminRewardsPage.jsx"));
 const AdminMilestonesPage = lazy(() => import("./Pages/admin/AdminMilestonesPage.jsx"));
+const AdminQuotes = lazy(() => import("./Pages/admin/AdminQuotes.jsx"));
 const ForgotPassword = lazy(() => import("./Pages/ForgotPassword.jsx"));
 const ResetPassword = lazy(() => import("./Pages/ResetPassword.jsx"));
 
@@ -134,6 +137,8 @@ function AppRoutes() {
             />
             <Route path="/fleet" element={<FleetPage />} />
             <Route path="/fleet/:slug" element={<FleetDetails />} />
+            <Route path="/quote" element={<QuotePage />} />
+            <Route path="/policies" element={<Policies />} />
             <Route path="/verify-otp" element={<VerifyOtp />} />
             <Route path="/enableauthenticator" element={<EnableAuthenticator />} />
             <Route path="/verify-totp-login" element={<VerifyTOTPLogin />} />
@@ -178,6 +183,7 @@ function AppRoutes() {
               <Route path="dashboard" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDashboard /></ProtectedRoute>} />
               <Route path="design-system" element={<ProtectedRoute allowedRoles={["admin"]}><AdminDesignSystem /></ProtectedRoute>} />
               <Route path="bookings" element={<ProtectedRoute allowedRoles={["admin"]}><AdminBookings /></ProtectedRoute>} />
+              <Route path="quotes" element={<ProtectedRoute allowedRoles={["admin"]}><AdminQuotes /></ProtectedRoute>} />
               <Route path="users" element={<ProtectedRoute allowedRoles={["admin"]}><AdminUsers /></ProtectedRoute>} />
               <Route path="cars" element={<ProtectedRoute allowedRoles={["admin"]}><AdminCars /></ProtectedRoute>} />
               <Route path="broadcast" element={<ProtectedRoute allowedRoles={["admin"]}><AdminBroadcast /></ProtectedRoute>} />

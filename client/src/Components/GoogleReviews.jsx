@@ -1,15 +1,20 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import axios from "axios";
+import { API_ORIGIN } from "../config/api";
 
 /**
  * Premium Google Business Profile Reviews display for the Le Charlot homepage.
  *
  * Fetches cached reviews from the backend (/api/reviews). The backend owns all
  * Google OAuth tokens and API calls, so this component never touches credentials.
+ * Authorization is performed from an authenticated admin session, never from
+ * this public page.
  *
  * States:
  *   - loading   : initial fetch
- *   - disconnected : Google not authorized / not configured (shows connect CTA)
+ *   - error / disconnected : reviews unavailable or not yet connected
+ *                              (shows honest message + Google search + contact links)
  *   - empty     : authorized but no reviews yet
  *   - success   : real reviewer cards with stars, names, text, dates
  *
@@ -113,7 +118,7 @@ export default function GoogleReviews() {
       try {
         setLoading(true);
         setError(null);
-        const response = await axios.get("/api/reviews", { timeout: 20000 });
+        const response = await axios.get(`${API_ORIGIN}/api/reviews`, { timeout: 20000 });
         if (!cancelled) setData(response.data);
       } catch (err) {
         if (!cancelled) {
@@ -155,8 +160,8 @@ export default function GoogleReviews() {
                 <span className="h-4 bg-[#222222] rounded w-10" />
                 <span className="h-4 bg-[#222222] rounded w-16" />
               </div>
-              <div className="h-4 bg-[#222222] rounded w-full/3 mb-2" />
-              <div className="h-4 bg-[#222222] rounded w-full/2" />
+              <div className="h-4 bg-[#222222] rounded w-2/3 mb-2" />
+              <div className="h-4 bg-[#222222] rounded w-1/2" />
             </div>
           ))}
         </div>
@@ -166,9 +171,11 @@ export default function GoogleReviews() {
 
   // ---------- Error / Disconnected ----------
   if (!data || !data.connected) {
+    const hasError = Boolean(error);
     return (
       <section
         className="testimonials lc-testimonials lg:px-[12%] px-[8%] py-[50px] lg:py-[90px] bg-[#0B0B0B]"
+        aria-labelledby="client-reviews-title"
       >
         <div className="testimonials-content mb-12 text-center text-white">
           <p className="uppercase text-sm tracking-[0.3em] rolex-gold-text mb-3">
@@ -177,40 +184,30 @@ export default function GoogleReviews() {
           <h2 id="client-reviews-title" className="text-3xl md:text-4xl font-medium">
             Reviews, shared with care
           </h2>
-          {/* <p className="text-[#CFC7B2] mt-4 max-w-xl mx-auto text-sm leading-relaxed">
-            {data?.message ||
-              "Google Business Profile reviews are not connected yet. Verified customer feedback will appear here once the integration is authorized."}
-          </p> */}
         </div>
 
-        <div className="max-w-2xl mx-auto grid gap-6 items-center text-center md:text-left">
-          <div className="bg-[#1a1a1a] border border-[#D4AF37]/20 rounded-2xl p-8">
-            <p className="text-[#CFC7B2] mb-6 text-sm leading-relaxed">
-              Connect Le Charlot Limousine’s Google Business Profile to display
-              genuine, verified guest reviews directly on the homepage.
+        <div className="max-w-2xl mx-auto">
+          <div className="bg-[#1a1a1a] border border-[#D4AF37]/20 rounded-2xl p-8 text-center">
+            <p className="text-[#CFC7B2] mb-2 text-sm leading-relaxed">
+              {hasError
+                ? "We’re unable to load Google reviews right now. Please try again shortly."
+                : "Verified Google reviews will appear here once our Google Business Profile is connected."}
             </p>
-            <button
-              onClick={() => {
-                window.location.href = "/api/reviews/authorize";
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-[#D4AF37] bg-[#D4AF37] text-black px-8 py-3 text-sm font-semibold uppercase tracking-wider hover:bg-white transition-all duration-300"
-            >
-              Connect Google Business Profile
-            </button>
-          </div>
-
-          <div className="bg-[#1a1a1a] border border-[#D4AF37]/20 rounded-2xl p-6">
-            <p className="text-[#CFC7B2] mb-4 text-sm leading-relaxed">
-              In the meantime, get in touch with our team directly:
+            <p className="text-[#CFC7B2]/80 text-sm leading-relaxed">
+              You can read and write reviews directly on Google, or{" "}
+              <Link to="/contact" className="text-[#D4AF37] hover:underline">
+                contact our team
+              </Link>{" "}
+              for a personal reference.
             </p>
-            <button
-              onClick={() => {
-                window.location.href = "/contact";
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-[#D4AF37]/40 text-[#D4AF37] px-8 py-3 text-sm font-semibold uppercase tracking-wider hover:bg-[#D4AF37]/10 transition-all duration-300"
+            <a
+              href={GOOGLE_SEARCH_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex items-center justify-center gap-2 rounded-full border border-[#D4AF37] bg-[#D4AF37] text-black px-8 py-3 text-sm font-semibold uppercase tracking-wider hover:bg-white transition-all duration-300"
             >
-              Contact our team →
-            </button>
+              Find us on Google
+            </a>
           </div>
         </div>
       </section>

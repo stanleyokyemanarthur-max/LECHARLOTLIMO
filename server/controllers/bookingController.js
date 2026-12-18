@@ -38,6 +38,16 @@ import {
 } from "../services/rewardLifecycle.js";
 import { resolveBookingFinancialState } from "../services/resolveBookingFinancialState.js";
 import { persistDriverAssignment } from "../services/driverNotifications.js";
+import {
+  getBookingService,
+  getBookingServiceLabel,
+  normalizeBookingServiceKey,
+} from "../config/bookingServices.js";
+import {
+  notifyBookingCancelled,
+  notifyBookingCreated,
+} from "../services/bookingNotifications.js";
+import { sendSms } from "../services/smsNotifications.js";
 /* 
 ==============================
  🧾 CREATE BOOKING (customer or guest)
@@ -55,6 +65,7 @@ export const createBooking = async (req, res) => {
       pickupDate,
       dropoffDate,
       flightNumber,
+      specialRequests,
       tripType,
       returnTrip,
       passengers,
@@ -62,7 +73,18 @@ export const createBooking = async (req, res) => {
       rewardId,
       guestDetails,
       guestAccessTokenHash,
+      serviceType: requestedServiceType,
     } = req.body;
+
+    const normalizedServiceType = normalizeBookingServiceKey(requestedServiceType);
+    if (!normalizedServiceType) {
+      return res.status(400).json({ error: "Unsupported service type." });
+    }
+    if (getBookingService(normalizedServiceType)?.quoteOnly) {
+      return res.status(400).json({
+        error: "This service requires a quote request and cannot be booked online.",
+      });
+    }
 
     if (req.guestBooking || (req.user?.role && req.user.role !== "customer")) {
       return res.status(403).json({ error: "Customer account or guest details required" });
@@ -284,6 +306,7 @@ export const createBooking = async (req, res) => {
             car,
             fleetKey: carData.fleetKey,
             driver: null,
+            serviceType: normalizedServiceType,
 
             carSnapshot: {
               name: carData.name,
@@ -301,6 +324,10 @@ export const createBooking = async (req, res) => {
             pickupIsAirport: req.body.pickupIsAirport || false,
             dropoffIsAirport: req.body.dropoffIsAirport || false,
             flightNumber: flightNumber || null,
+            specialRequests:
+              typeof specialRequests === "string"
+                ? specialRequests.trim().slice(0, 500)
+                : "",
             passengers: Number(passengers || 1),
             luggage: Number(luggage || 0),
             pickupDate: start,
@@ -357,6 +384,10 @@ export const createBooking = async (req, res) => {
       }
 
       createdBooking = booking;
+    });
+
+    notifyBookingCreated(createdBooking).catch((notificationError) => {
+      console.error("Booking created notification failed:", notificationError.message);
     });
 
     return res.status(201).json({
@@ -830,6 +861,8 @@ const cancelPendingBooking = async (booking) => {
 
   await releaseRewardForBooking(cancelledBooking);
 
+  await notifyBookingCancelled(cancelledBooking);
+
   return cancelledBooking;
 };
 
@@ -947,6 +980,23 @@ export const updateBookingStatus = async (req, res) => {
 
     const contact = getBookingContact(freshBooking);
     const userEmail = contact.email;
+    const bookingRef = freshBooking.bookingNumber || freshBooking._id?.toString() || "your reservation";
+    const serviceLabel = getBookingServiceLabel(freshBooking.serviceType);
+    const vehicleLabel =
+      freshBooking.car?.name || freshBooking.carSnapshot?.name || "your vehicle";
+    const pickupTime = freshBooking.pickupDate
+      ? new Date(freshBooking.pickupDate).toLocaleString()
+      : "N/A";
+    const tripSummaryHtml = `
+      <div style="background:#1b1812;border:1px solid rgba(255,215,120,0.15);border-radius:10px;padding:20px;margin-top:20px;">
+        <p><strong>Booking:</strong> ${escapeHtml(bookingRef)}</p>
+        <p><strong>Service:</strong> ${escapeHtml(serviceLabel)}</p>
+        <p><strong>Vehicle:</strong> ${escapeHtml(vehicleLabel)}</p>
+        <p><strong>Pickup:</strong> ${escapeHtml(freshBooking.pickupLocation || "N/A")}</p>
+        <p><strong>Dropoff:</strong> ${escapeHtml(freshBooking.dropoffLocation || "N/A")}</p>
+        <p><strong>Pickup Time:</strong> ${escapeHtml(pickupTime)}</p>
+      </div>
+    `;
 
     try {
       if (
@@ -956,11 +1006,22 @@ export const updateBookingStatus = async (req, res) => {
       ) {
         await sendEmail({
           to: userEmail,
-          subject: "Booking Confirmed — Le Charlot Limousine",
-          html: emailShell(`<p>Booking confirmed...</p>`),
+          subject: `Booking Confirmed — Le Charlot Limousine (${bookingRef})`,
+          html: emailShell(`
+            <h2 style="color:#f2d27a;margin-top:0;">Booking Confirmed</h2>
+            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+            <p>Your ${escapeHtml(serviceLabel.toLowerCase())} reservation is confirmed. We look forward to chauffering you.</p>
+            ${tripSummaryHtml}
+          `),
         });
 
         freshBooking.notificationFlags.bookingConfirmedNotifiedUser = true;
+        if (contact.phone) {
+          await sendSms({
+            to: contact.phone,
+            body: `Le Charlot Limousine: reservation ${bookingRef} is confirmed. ${serviceLabel} — pickup ${pickupTime}.`,
+          });
+        }
       }
 
       if (
@@ -970,11 +1031,22 @@ export const updateBookingStatus = async (req, res) => {
       ) {
         await sendEmail({
           to: userEmail,
-          subject: "Your Chauffeur Is En Route",
-          html: emailShell(`<p>Your chauffeur is on the way...</p>`),
+          subject: `Your Chauffeur Is En Route — ${bookingRef}`,
+          html: emailShell(`
+            <h2 style="color:#f2d27a;margin-top:0;">Your Chauffeur Is En Route</h2>
+            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+            <p>Your chauffeur is on the way for your ${escapeHtml(serviceLabel.toLowerCase())} reservation.</p>
+            ${tripSummaryHtml}
+          `),
         });
 
         freshBooking.notificationFlags.enrouteNotifiedUser = true;
+        if (contact.phone) {
+          await sendSms({
+            to: contact.phone,
+            body: `Le Charlot Limousine: your chauffeur is en route for reservation ${bookingRef}.`,
+          });
+        }
       }
 
       if (
@@ -984,8 +1056,13 @@ export const updateBookingStatus = async (req, res) => {
       ) {
         await sendEmail({
           to: userEmail,
-          subject: "Trip Completed — Thank You",
-          html: emailShell(`<p>Thank you for riding with us...</p>`),
+          subject: `Trip Completed — Thank You (${bookingRef})`,
+          html: emailShell(`
+            <h2 style="color:#f2d27a;margin-top:0;">Trip Completed</h2>
+            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+            <p>Thank you for riding with Le Charlot Limousine. We hope you enjoyed your ${escapeHtml(serviceLabel.toLowerCase())} experience.</p>
+            ${tripSummaryHtml}
+          `),
         });
 
         freshBooking.notificationFlags.completedNotifiedUser = true;

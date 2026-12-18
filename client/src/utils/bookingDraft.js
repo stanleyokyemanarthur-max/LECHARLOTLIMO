@@ -4,11 +4,14 @@ const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const TRIP_FIELDS = [
   "tripType",
+  "serviceType",
+  "preferredVehicle",
   "pickupLocation",
   "dropoffLocation",
   "pickupIsAirport",
   "dropoffIsAirport",
   "flightNumber",
+  "specialRequests",
   "pickupDate",
   "returnDate",
   "returnFlightNumber",
