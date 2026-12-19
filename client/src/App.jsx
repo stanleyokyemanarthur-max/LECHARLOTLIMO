@@ -15,6 +15,7 @@ import ProtectedRoute from "./Components/ProtectedRoute";
 import BookingAuthGate from "./Components/BookingAuthGate";
 import AdminRoute from "./Components/AdminRoute";
 import ScrollToTop from "./Components/ScrollTop.jsx";
+import RouteScrollToTop from "./Components/RouteScrollToTop.jsx";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { PayPalScriptProvider } from "@paypal/react-paypal-js";
@@ -86,6 +87,7 @@ function App() {
 
       >
         <Router>
+          <RouteScrollToTop />
           <ScrollToTop />
           <AppRoutes />
         </Router>

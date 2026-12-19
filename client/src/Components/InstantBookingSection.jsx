@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   BOOKING_SERVICE_OPTIONS,
   getBookingService,
 } from "../data/bookingServices";
+import useGooglePlacesAutocomplete from "../hooks/useGooglePlacesAutocomplete";
 
 const INITIAL_FORM = {
   serviceType: "general",
@@ -26,6 +27,36 @@ const INITIAL_FORM = {
 const inputClass =
   "w-full rounded-lg border border-white/15 bg-[#121212] px-4 py-3.5 text-white placeholder:text-white/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] transition";
 
+const LOCATION_STATUS_MESSAGES = {
+  idle: "Location suggestions appear as you type. Select a suggestion for accurate pickup and routing.",
+  loading: "Loading location suggestions…",
+  ready:
+    "Start typing a city, airport, landmark or street address, then select a suggestion. No matches? Try a nearby city or a full street address.",
+  error:
+    "Location suggestions are temporarily unavailable. You can still type your pickup and destination and continue.",
+};
+
+function PlacesAutocompleteBridge({
+  pickupRef,
+  dropoffRef,
+  onPickupPlace,
+  onDropoffPlace,
+  onStatusChange,
+}) {
+  const { status } = useGooglePlacesAutocomplete({
+    pickupRef,
+    dropoffRef,
+    onPickupPlace,
+    onDropoffPlace,
+  });
+
+  useEffect(() => {
+    onStatusChange(status);
+  }, [onStatusChange, status]);
+
+  return null;
+}
+
 const localDateString = (date) => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -38,6 +69,14 @@ function InstantBookingSection() {
   const [form, setForm] = useState(INITIAL_FORM);
   const [minDate, setMinDate] = useState("");
   const [errors, setErrors] = useState([]);
+  const [placesEnabled, setPlacesEnabled] = useState(false);
+  const [placesStatus, setPlacesStatus] = useState("idle");
+  const [selectedPlaces, setSelectedPlaces] = useState({
+    pickup: null,
+    dropoff: null,
+  });
+  const pickupRef = useRef(null);
+  const dropoffRef = useRef(null);
 
   useEffect(() => {
     setMinDate(localDateString(new Date()));
@@ -54,6 +93,29 @@ function InstantBookingSection() {
     setForm((previous) => ({ ...previous, [name]: value }));
     if (errors.length) setErrors([]);
   };
+
+  const handleLocationChange = (event) => {
+    const { name, value } = event.target;
+    const key = name === "pickupLocation" ? "pickup" : "dropoff";
+    setForm((previous) => ({ ...previous, [name]: value }));
+    setSelectedPlaces((previous) =>
+      previous[key]?.label === value ? previous : { ...previous, [key]: null },
+    );
+    setPlacesEnabled(true);
+    if (errors.length) setErrors([]);
+  };
+
+  const handlePickupPlace = useCallback((place) => {
+    setForm((previous) => ({ ...previous, pickupLocation: place.label }));
+    setSelectedPlaces((previous) => ({ ...previous, pickup: place }));
+    setErrors([]);
+  }, []);
+
+  const handleDropoffPlace = useCallback((place) => {
+    setForm((previous) => ({ ...previous, dropoffLocation: place.label }));
+    setSelectedPlaces((previous) => ({ ...previous, dropoff: place }));
+    setErrors([]);
+  }, []);
 
   const validate = () => {
     const nextErrors = [];
@@ -107,6 +169,8 @@ function InstantBookingSection() {
       return;
     }
 
+    params.set("pickupIsAirport", selectedPlaces.pickup?.isAirport ? "1" : "0");
+    params.set("dropoffIsAirport", selectedPlaces.dropoff?.isAirport ? "1" : "0");
     const pickupDateTime = new Date(`${form.pickupDate}T${form.pickupTime}`);
     params.set("pickupDate", pickupDateTime.toISOString());
     if (form.passengers !== "") params.set("passengers", String(Number(form.passengers)));
@@ -209,6 +273,7 @@ function InstantBookingSection() {
                   aria-hidden="true"
                 />
                 <input
+                  ref={pickupRef}
                   id="instant-pickupLocation"
                   name="pickupLocation"
                   type="text"
@@ -216,8 +281,10 @@ function InstantBookingSection() {
                   required
                   maxLength={500}
                   placeholder="Address, airport or hotel"
+                  aria-describedby="instant-location-status"
                   value={form.pickupLocation}
-                  onChange={handleChange}
+                  onFocus={() => setPlacesEnabled(true)}
+                  onChange={handleLocationChange}
                   className={`${inputClass} pl-10`}
                 />
               </div>
@@ -237,6 +304,7 @@ function InstantBookingSection() {
                   aria-hidden="true"
                 />
                 <input
+                  ref={dropoffRef}
                   id="instant-dropoffLocation"
                   name="dropoffLocation"
                   type="text"
@@ -244,8 +312,10 @@ function InstantBookingSection() {
                   required={!isQuoteOnly}
                   maxLength={500}
                   placeholder="Address, airport or venue"
+                  aria-describedby="instant-location-status"
                   value={form.dropoffLocation}
-                  onChange={handleChange}
+                  onFocus={() => setPlacesEnabled(true)}
+                  onChange={handleLocationChange}
                   className={`${inputClass} pl-10`}
                 />
               </div>
@@ -343,6 +413,28 @@ function InstantBookingSection() {
               </button>
             </div>
           </div>
+
+          {placesEnabled && (
+            <PlacesAutocompleteBridge
+              pickupRef={pickupRef}
+              dropoffRef={dropoffRef}
+              onPickupPlace={handlePickupPlace}
+              onDropoffPlace={handleDropoffPlace}
+              onStatusChange={setPlacesStatus}
+            />
+          )}
+
+          <p
+            id="instant-location-status"
+            role={placesStatus === "error" ? "alert" : undefined}
+            aria-live="polite"
+            className={`mt-4 text-xs leading-5 ${
+              placesStatus === "error" ? "text-red-200" : "text-white/55"
+            }`}
+          >
+            {LOCATION_STATUS_MESSAGES[placesStatus] ||
+              LOCATION_STATUS_MESSAGES.idle}
+          </p>
 
           {isQuoteOnly && (
             <p

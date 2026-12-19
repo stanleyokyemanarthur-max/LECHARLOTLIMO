@@ -2272,6 +2272,19 @@ input[placeholder="Drop-off Location"] {
   filter: saturate(0.98) contrast(1.02);
 }
 
+.lc-fleet-showcase__media--cutout {
+  background:
+    radial-gradient(58% 50% at 50% 56%, rgba(200, 168, 106, 0.18), transparent 68%),
+    radial-gradient(46% 38% at 50% 64%, rgba(255, 255, 255, 0.06), transparent 72%),
+    linear-gradient(180deg, #171614 0%, #10100e 54%, #0a0a09 100%);
+}
+
+.lc-fleet-showcase__media--cutout img {
+  padding: clamp(1.1rem, 3vw, 2.4rem) clamp(1.1rem, 4vw, 3rem) clamp(2.6rem, 6vw, 4rem);
+  object-fit: contain;
+  filter: saturate(0.98) contrast(1.04) drop-shadow(0 22px 22px rgba(0, 0, 0, 0.6));
+}
+
 .lc-fleet-showcase__media-shade {
   position: absolute;
   inset: 0;
@@ -2280,6 +2293,12 @@ input[placeholder="Drop-off Location"] {
     linear-gradient(180deg, rgba(8, 8, 7, 0) 46%, rgba(8, 8, 7, 0.2) 66%, rgba(8, 8, 7, 0.82) 100%),
     linear-gradient(90deg, rgba(8, 8, 7, 0.16) 0%, rgba(8, 8, 7, 0) 28%);
   pointer-events: none;
+}
+
+.lc-fleet-showcase__media--cutout .lc-fleet-showcase__media-shade {
+  background:
+    linear-gradient(180deg, rgba(8, 8, 7, 0) 54%, rgba(8, 8, 7, 0.16) 72%, rgba(8, 8, 7, 0.8) 100%),
+    linear-gradient(90deg, rgba(8, 8, 7, 0.12) 0%, rgba(8, 8, 7, 0) 24%);
 }
 
 .lc-fleet-showcase__caption {
@@ -2492,6 +2511,10 @@ input[placeholder="Drop-off Location"] {
     filter: saturate(1.04) contrast(1.03);
   }
 
+  .lc-fleet-showcase__card:hover .lc-fleet-showcase__media--cutout img {
+    filter: saturate(1.04) contrast(1.03) drop-shadow(0 24px 24px rgba(0, 0, 0, 0.62));
+  }
+
   .lc-fleet-showcase__card:hover .lc-fleet-showcase__media-arrow {
     background: var(--lc-gold-soft);
     border-color: var(--lc-gold-soft);
@@ -2653,4 +2676,52 @@ input[placeholder="Drop-off Location"] {
     width: 2.35rem;
     height: 2.35rem;
   }
+}
+
+/* =========================================
+   GOOGLE PLACES AUTOCOMPLETE DROPDOWN
+   Appended to <body> by Google Maps; keep it above navigation and
+   homepage sections on every viewport.
+========================================= */
+.pac-container {
+  z-index: 10000 !important;
+  margin-top: 4px;
+  overflow: hidden;
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  border-radius: 0.75rem;
+  background: #121212;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.6);
+  font-family: "Poppins", sans-serif;
+}
+
+.pac-container .pac-item {
+  padding: 0.65rem 0.9rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.pac-container .pac-item:first-child {
+  border-top: 0;
+}
+
+.pac-container .pac-item:hover,
+.pac-container .pac-item-selected,
+.pac-container .pac-item:focus {
+  background: rgba(212, 175, 55, 0.16);
+}
+
+.pac-container .pac-item-query {
+  color: #fffdf7;
+  font-size: 0.9rem;
+}
+
+.pac-container .pac-matched {
+  color: #e5d2a7;
+}
+
+.pac-container .pac-icon {
+  margin-top: 3px;
 }

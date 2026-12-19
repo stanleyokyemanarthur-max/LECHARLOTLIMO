@@ -11,6 +11,7 @@ import "./App.css";
 import Nav from "./Components/Nav.jsx";
 import Footer from "./Components/Footer.jsx";
 import ScrollToTop from "./Components/ScrollTop.jsx";
+import RouteScrollToTop from "./Components/RouteScrollToTop.jsx";
 import RouteMetadata from "./seo/RouteMetadata.jsx";
 import Index from "./Pages/Index.jsx";
 import About from "./Pages/About.jsx";
@@ -57,6 +58,7 @@ export function PublicAppRoutes({ renderYear }) {
     <>
       <RestorePublicSession />
       <RouteMetadata />
+      <RouteScrollToTop />
       <ScrollToTop />
       <Nav />
       <Routes>

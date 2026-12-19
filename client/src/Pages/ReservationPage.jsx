@@ -29,6 +29,7 @@ const MAP_CONTAINER_STYLE = {
   height: "100%"
 };
 const DEFAULT_CENTER = { lat: 39.8283, lng: -98.5795 }; // Center of USA
+const parseBooleanQueryFlag = (value) => value === "1" || value === "true";
 
 export default function ReservationPage() {
   const navigate = useNavigate();
@@ -84,6 +85,14 @@ export default function ReservationPage() {
     if (queryPickup?.trim()) initial.pickupLocation = queryPickup.trim().slice(0, 500);
     const queryDropoff = searchParams.get("dropoff");
     if (queryDropoff?.trim()) initial.dropoffLocation = queryDropoff.trim().slice(0, 500);
+    const queryPickupIsAirport = searchParams.get("pickupIsAirport");
+    if (queryPickupIsAirport !== null) {
+      initial.pickupIsAirport = parseBooleanQueryFlag(queryPickupIsAirport);
+    }
+    const queryDropoffIsAirport = searchParams.get("dropoffIsAirport");
+    if (queryDropoffIsAirport !== null) {
+      initial.dropoffIsAirport = parseBooleanQueryFlag(queryDropoffIsAirport);
+    }
     const queryPickupDate = searchParams.get("pickupDate");
     if (queryPickupDate) {
       const parsedDate = new Date(queryPickupDate);
@@ -113,6 +122,14 @@ export default function ReservationPage() {
       if (queryPickup?.trim()) next.pickupLocation = queryPickup.trim().slice(0, 500);
       const queryDropoff = params.get("dropoff");
       if (queryDropoff?.trim()) next.dropoffLocation = queryDropoff.trim().slice(0, 500);
+      const queryPickupIsAirport = params.get("pickupIsAirport");
+      if (queryPickupIsAirport !== null) {
+        next.pickupIsAirport = parseBooleanQueryFlag(queryPickupIsAirport);
+      }
+      const queryDropoffIsAirport = params.get("dropoffIsAirport");
+      if (queryDropoffIsAirport !== null) {
+        next.dropoffIsAirport = parseBooleanQueryFlag(queryDropoffIsAirport);
+      }
       const queryPickupDate = params.get("pickupDate");
       if (queryPickupDate) {
         const parsedDate = new Date(queryPickupDate);

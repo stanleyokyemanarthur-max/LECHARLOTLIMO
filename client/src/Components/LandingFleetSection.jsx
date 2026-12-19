@@ -4,15 +4,49 @@ import { motion as Motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import fleetData from "../data/fleetData";
 
-// Presentation-only image mapping. The catalog entry for the Stretch Limousine
-// points at a Suburban photograph, so the homepage showcase uses the available
-// stretch limousine interior photograph instead of misrepresenting the vehicle.
-// Vehicle data and booking links are left untouched.
+// Homepage showcases only the four vehicle categories currently in service.
+// Other catalog entries remain in fleetData for the fleet page until a
+// separate, approved change removes them there.
+const HOMEPAGE_FLEET_SLUGS = [
+  "cadillac-escalade",
+  "chevrolet-suburban",
+  "gmc-yukon-denali",
+  "sprinter-van",
+];
+
+const homepageFleet = HOMEPAGE_FLEET_SLUGS.map((slug) =>
+  fleetData.find((car) => car.slug === slug),
+).filter(Boolean);
+
+// Presentation-only image mapping for the homepage showcase. Vehicle data,
+// booking links and the fleet detail pages are left untouched. Transparent
+// cutouts use genuine studio photographs already in the repository. Genuine
+// isolated exterior photographs for the Sprinter are still needed, so that
+// card uses an authentic interior photograph meanwhile.
 const VEHICLE_IMAGE_OVERRIDES = {
-  "stretch-limo-10": {
-    src: "/images/weds.jpg",
-    alt: "Stretch Limousine interior with perimeter leather seating, bar and mirrored ceiling",
-    position: "50% 44%",
+  "cadillac-escalade": {
+    src: "/images/-Cadillac.png",
+    alt: "Cadillac Escalade luxury SUV",
+    layout: "cutout",
+    position: "50% 55%",
+  },
+  "chevrolet-suburban": {
+    src: "/images/suburban.png",
+    alt: "Chevrolet Suburban full-size SUV",
+    layout: "cutout",
+    position: "50% 55%",
+  },
+  "gmc-yukon-denali": {
+    src: "/images/fleet-home/gmc-yukon-denali.png",
+    alt: "GMC Yukon Denali luxury SUV",
+    layout: "cutout",
+    position: "50% 55%",
+  },
+  "sprinter-van": {
+    src: "/images/Sprinter-.jpg",
+    alt: "Mercedes-Benz Sprinter Van passenger seating and interior",
+    layout: "photo",
+    position: "50% 50%",
   },
 };
 
@@ -23,6 +57,7 @@ const getVehicleImage = (car) => {
   return {
     src: car.mainImage,
     alt: `${car.name} chauffeur vehicle`,
+    layout: "photo",
     position: "50% 55%",
   };
 };
@@ -99,7 +134,7 @@ function LandingFleetSection() {
       const cards = getCards();
       const clampedIndex = Math.max(
         0,
-        Math.min(index, fleetData.length - 1),
+        Math.min(index, homepageFleet.length - 1),
       );
       const card = cards[clampedIndex];
       if (!card) return;
@@ -131,7 +166,7 @@ function LandingFleetSection() {
       goToVehicle(0);
     } else if (event.key === "End") {
       event.preventDefault();
-      goToVehicle(fleetData.length - 1);
+      goToVehicle(homepageFleet.length - 1);
     }
   };
 
@@ -154,11 +189,11 @@ function LandingFleetSection() {
             Our <span className="lc-fleet-showcase__title-accent">Fleet</span>
           </h2>
           <p className="lc-fleet-showcase__intro">
-            From executive SUVs and a full-size SUV to a Mercedes-Benz Sprinter
-            Van and a classic stretch limousine, explore the vehicles available
-            for chauffeur-driven travel across Atlanta and the surrounding
-            metropolitan area. Availability is confirmed for your travel date
-            when you book.
+            From the Cadillac Escalade and Chevrolet Suburban to the GMC Yukon
+            Denali and Mercedes-Benz Sprinter Van, explore the four vehicles
+            available for chauffeur-driven travel across Atlanta and the
+            surrounding metropolitan area. Availability is confirmed for your
+            travel date when you book.
           </p>
         </Motion.header>
 
@@ -172,7 +207,7 @@ function LandingFleetSection() {
           onKeyDown={handleTrackKeyDown}
           className="lc-fleet-showcase__track"
         >
-          {fleetData.map((car, index) => {
+          {homepageFleet.map((car, index) => {
             const image = getVehicleImage(car);
 
             return (
@@ -195,7 +230,13 @@ function LandingFleetSection() {
                   aria-label={`View ${car.name} details`}
                   className="lc-fleet-showcase__card-link"
                 >
-                  <div className="lc-fleet-showcase__media">
+                  <div
+                    className={`lc-fleet-showcase__media${
+                      image.layout === "cutout"
+                        ? " lc-fleet-showcase__media--cutout"
+                        : ""
+                    }`}
+                  >
                     <img
                       src={image.src}
                       alt={image.alt}
@@ -233,7 +274,7 @@ function LandingFleetSection() {
               /
             </span>
             <span className="lc-fleet-showcase__counter-total">
-              {String(fleetData.length).padStart(2, "0")}
+              {String(homepageFleet.length).padStart(2, "0")}
             </span>
           </p>
 
@@ -242,7 +283,7 @@ function LandingFleetSection() {
             role="group"
             aria-label="Choose a vehicle"
           >
-            {fleetData.map((car, index) => (
+            {homepageFleet.map((car, index) => (
               <button
                 key={car.id}
                 type="button"
@@ -269,7 +310,7 @@ function LandingFleetSection() {
             <button
               type="button"
               onClick={() => goToVehicle(activeIndex + 1)}
-              disabled={activeIndex === fleetData.length - 1}
+              disabled={activeIndex === homepageFleet.length - 1}
               aria-label="Next vehicle"
               aria-controls="fleet-showcase-track"
               className="lc-fleet-showcase__arrow-btn"
