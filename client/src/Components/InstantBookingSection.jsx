@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  ArrowRight,
-  CalendarDays,
-  Clock,
-  Info,
-  MapPin,
-  Phone,
-  Users,
-} from "lucide-react";
+import { ArrowRight, Info, MapPin, Phone, Users } from "lucide-react";
 import {
   BOOKING_SERVICE_OPTIONS,
   getBookingService,
 } from "../data/bookingServices";
 import useGooglePlacesAutocomplete from "../hooks/useGooglePlacesAutocomplete";
+import {
+  localDateString,
+  pickupDateToISOString,
+  revalidatePickupTime,
+  validatePickupDateTime,
+} from "../utils/bookingDateTime";
+import BookingDateField from "./BookingDateField";
+import BookingTimeField from "./BookingTimeField";
 
 const INITIAL_FORM = {
   serviceType: "general",
@@ -57,18 +57,12 @@ function PlacesAutocompleteBridge({
   return null;
 }
 
-const localDateString = (date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
 function InstantBookingSection() {
   const navigate = useNavigate();
   const [form, setForm] = useState(INITIAL_FORM);
   const [minDate, setMinDate] = useState("");
   const [errors, setErrors] = useState([]);
+  const [timeNotice, setTimeNotice] = useState("");
   const [placesEnabled, setPlacesEnabled] = useState(false);
   const [placesStatus, setPlacesStatus] = useState("idle");
   const [selectedPlaces, setSelectedPlaces] = useState({
@@ -91,6 +85,30 @@ function InstantBookingSection() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((previous) => ({ ...previous, [name]: value }));
+    if (errors.length) setErrors([]);
+  };
+
+  const handlePickupDateSelect = (dateValue) => {
+    const now = new Date();
+    const keptTime = revalidatePickupTime(dateValue, form.pickupTime, now);
+    setForm((previous) => ({
+      ...previous,
+      pickupDate: dateValue,
+      pickupTime: keptTime,
+    }));
+    if (form.pickupTime && !keptTime) {
+      setTimeNotice(
+        "The previously selected pickup time is no longer available for this date. Please choose a new pickup time.",
+      );
+    } else {
+      setTimeNotice("");
+    }
+    if (errors.length) setErrors([]);
+  };
+
+  const handlePickupTimeSelect = (timeValue) => {
+    setForm((previous) => ({ ...previous, pickupTime: timeValue }));
+    setTimeNotice("");
     if (errors.length) setErrors([]);
   };
 
@@ -135,12 +153,8 @@ function InstantBookingSection() {
     }
 
     if (form.pickupDate && form.pickupTime) {
-      const pickupDateTime = new Date(`${form.pickupDate}T${form.pickupTime}`);
-      if (Number.isNaN(pickupDateTime.getTime())) {
-        nextErrors.push("Enter a valid pickup date and time.");
-      } else if (pickupDateTime.getTime() - Date.now() < 60 * 60 * 1000) {
-        nextErrors.push("Pickup date and time must be at least 1 hour from now.");
-      }
+      const pickupError = validatePickupDateTime(form.pickupDate, form.pickupTime);
+      if (pickupError) nextErrors.push(pickupError);
     }
 
     return nextErrors;
@@ -171,8 +185,15 @@ function InstantBookingSection() {
 
     params.set("pickupIsAirport", selectedPlaces.pickup?.isAirport ? "1" : "0");
     params.set("dropoffIsAirport", selectedPlaces.dropoff?.isAirport ? "1" : "0");
-    const pickupDateTime = new Date(`${form.pickupDate}T${form.pickupTime}`);
-    params.set("pickupDate", pickupDateTime.toISOString());
+    const pickupDateISO = pickupDateToISOString(
+      form.pickupDate,
+      form.pickupTime,
+    );
+    if (!pickupDateISO) {
+      setErrors(["Enter a valid pickup date and time."]);
+      return;
+    }
+    params.set("pickupDate", pickupDateISO);
     if (form.passengers !== "") params.set("passengers", String(Number(form.passengers)));
     navigate(`/reserve?${params.toString()}`);
   };
@@ -328,23 +349,12 @@ function InstantBookingSection() {
               >
                 Pickup date
               </label>
-              <div className="relative">
-                <CalendarDays
-                  size={17}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#D4AF37]"
-                  aria-hidden="true"
-                />
-                <input
-                  id="instant-pickupDate"
-                  name="pickupDate"
-                  type="date"
-                  required
-                  min={minDate || undefined}
-                  value={form.pickupDate}
-                  onChange={handleChange}
-                  className={`${inputClass} pl-10`}
-                />
-              </div>
+              <BookingDateField
+                id="instant-pickupDate"
+                value={form.pickupDate}
+                minDate={minDate}
+                onChange={handlePickupDateSelect}
+              />
             </div>
 
             <div className="md:col-span-1 xl:col-span-3">
@@ -354,22 +364,12 @@ function InstantBookingSection() {
               >
                 Pickup time
               </label>
-              <div className="relative">
-                <Clock
-                  size={17}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#D4AF37]"
-                  aria-hidden="true"
-                />
-                <input
-                  id="instant-pickupTime"
-                  name="pickupTime"
-                  type="time"
-                  required
-                  value={form.pickupTime}
-                  onChange={handleChange}
-                  className={`${inputClass} pl-10`}
-                />
-              </div>
+              <BookingTimeField
+                id="instant-pickupTime"
+                value={form.pickupTime}
+                pickupDate={form.pickupDate}
+                onChange={handlePickupTimeSelect}
+              />
             </div>
 
             <div className="md:col-span-1 xl:col-span-3">
@@ -413,6 +413,15 @@ function InstantBookingSection() {
               </button>
             </div>
           </div>
+
+          {timeNotice && (
+            <p
+              role="status"
+              className="mt-3 rounded-lg border border-[#D4AF37]/30 bg-[#D4AF37]/5 px-3 py-2 text-xs leading-5 text-[#E5D2A7]"
+            >
+              {timeNotice}
+            </p>
+          )}
 
           {placesEnabled && (
             <PlacesAutocompleteBridge

@@ -2197,6 +2197,7 @@ input[placeholder="Drop-off Location"] {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.5rem 0 1.75rem;
+  scroll-behavior: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
@@ -2351,15 +2352,51 @@ input[placeholder="Drop-off Location"] {
   margin-top: clamp(0.5rem, 1.5vw, 1rem);
 }
 
+.lc-fleet-showcase__status {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
 .lc-fleet-showcase__counter {
   display: inline-flex;
   align-items: baseline;
-  justify-self: start;
   gap: 0.35rem;
   margin: 0;
   font-family: "Playfair Display", serif;
   line-height: 1;
   white-space: nowrap;
+}
+
+.lc-fleet-showcase__autoplay-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid rgba(200, 168, 106, 0.35);
+  border-radius: 999px;
+  color: var(--lc-gold-soft);
+  background: rgba(18, 18, 17, 0.7);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, transform 220ms ease;
+}
+
+.lc-fleet-showcase__autoplay-btn:hover {
+  background: var(--lc-gold-soft);
+  border-color: var(--lc-gold-soft);
+  color: var(--lc-ink);
+  transform: translateY(-1px);
+}
+
+.lc-fleet-showcase__autoplay-btn:focus-visible {
+  outline: 2px solid var(--lc-gold-soft);
+  outline-offset: 3px;
 }
 
 .lc-fleet-showcase__counter-current {
@@ -2587,6 +2624,15 @@ input[placeholder="Drop-off Location"] {
     gap: 0.5rem;
   }
 
+  .lc-fleet-showcase__status {
+    gap: 0.5rem;
+  }
+
+  .lc-fleet-showcase__autoplay-btn {
+    width: 2rem;
+    height: 2rem;
+  }
+
   .lc-fleet-showcase__counter-current {
     font-size: 1.35rem;
   }
@@ -2660,6 +2706,15 @@ input[placeholder="Drop-off Location"] {
     gap: 0.35rem;
   }
 
+  .lc-fleet-showcase__status {
+    gap: 0.35rem;
+  }
+
+  .lc-fleet-showcase__autoplay-btn {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+
   .lc-fleet-showcase__counter-current {
     font-size: 1.2rem;
   }
@@ -2724,4 +2779,26 @@ input[placeholder="Drop-off Location"] {
 
 .pac-container .pac-icon {
   margin-top: 3px;
+}
+
+/* =========================================
+   HOMEPAGE BOOKING TIME PICKER SCROLL COLUMNS
+========================================= */
+.lc-booking-time-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 55, 0.45) transparent;
+  overscroll-behavior: contain;
+}
+
+.lc-booking-time-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.lc-booking-time-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.lc-booking-time-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(212, 175, 55, 0.45);
 }
