@@ -11,7 +11,9 @@ import {
   confirmPayment,
   finalizeBookingQuote,
   getBooking,
+  updateBookingDetails,
 } from "../controllers/bookingController.js";
+import { getBookingUpdates } from "../controllers/notificationController.js";
 import {
   protect,
   optionalCustomerAuth,
@@ -30,6 +32,9 @@ const router = express.Router();
 router.post("/estimate", estimateBooking);
 // Assign driver (admin)
 router.put("/:id/assign-driver", protect, adminOnly, assignDriver);
+// Update trip details (admin)
+router.patch("/:id/details", protect, adminOnly, updateBookingDetails);
+router.put("/:id/details", protect, adminOnly, updateBookingDetails);
 router.patch("/bookings/:id/pay", confirmPayment);
 
 router.post(
@@ -57,6 +62,15 @@ router.get("/", protect, adminOnly, getAllBookings);
 // 🔄 Update booking status (admin)
 router.put("/:id/status", protect, updateBookingStatus);
 router.get("/driver", protect, getDriverBookings);
+
+// In-app updates for one booking (registered owner or guest capability)
+router.get(
+  "/:id/updates",
+  customerOrGuest,
+  registeredCustomerOrGuest,
+  loadAccessibleBooking("params"),
+  getBookingUpdates,
+);
 
 router.get(
   "/:id",

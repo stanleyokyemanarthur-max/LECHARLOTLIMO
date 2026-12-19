@@ -533,6 +533,11 @@ const bookingSchema = new mongoose.Schema(
         default: false,
       },
 
+      cancellationNotifiedAdmin: {
+        type: Boolean,
+        default: false,
+      },
+
       paymentFailedNotifiedUser: {
         type: Boolean,
         default: false,

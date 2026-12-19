@@ -2,7 +2,14 @@
 // Optional SMS delivery through Twilio. SMS is strictly an operational
 // convenience: it is disabled unless explicitly configured, never throws, and
 // never blocks bookings, payments or cancellations.
+//
+// Authentication prefers an API Key pair (TWILIO_ACCOUNT_SID +
+// TWILIO_API_KEY + TWILIO_API_SECRET). Account SID + Auth Token
+// (TWILIO_SID/TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN) is still accepted for
+// backwards compatibility. The API Key secret is never treated as the Auth Token.
 import twilio from "twilio";
+
+const envValue = (name) => (process.env[name] || "").trim();
 
 const maskPhone = (value) => {
   const digits = String(value || "").replace(/\D/g, "");
@@ -10,19 +17,7 @@ const maskPhone = (value) => {
 };
 
 export const isSmsEnabled = () =>
-  process.env.NODE_ENV !== "test" && process.env.SMS_NOTIFICATIONS_ENABLED === "true";
-
-export const getSmsConfigStatus = () => ({
-  enabled: process.env.SMS_NOTIFICATIONS_ENABLED === "true",
-  configured: Boolean(
-    process.env.TWILIO_SID &&
-    process.env.TWILIO_AUTH_TOKEN &&
-    process.env.TWILIO_PHONE
-  ),
-  adminRecipientConfigured: Boolean(
-    (process.env.ADMIN_SMS_PHONE || "").trim()
-  ),
-});
+  process.env.NODE_ENV !== "test" && envValue("SMS_NOTIFICATIONS_ENABLED") === "true";
 
 export const normalizeSmsNumber = (value) => {
   if (typeof value !== "string" && typeof value !== "number") return null;
@@ -38,25 +33,73 @@ export const normalizeSmsNumber = (value) => {
   return null;
 };
 
+export const getSmsSender = () => normalizeSmsNumber(envValue("TWILIO_PHONE"));
+
 export const adminSmsRecipients = () =>
   (process.env.ADMIN_SMS_PHONE || "")
     .split(",")
     .map((number) => normalizeSmsNumber(number))
-    .filter(Boolean);
+    .filter((number, index, all) => Boolean(number) && all.indexOf(number) === index);
 
-let twilioClient = null;
+export const getTwilioAuthMode = () => {
+  const accountSid = envValue("TWILIO_ACCOUNT_SID");
+  const apiKey = envValue("TWILIO_API_KEY");
+  const apiSecret = envValue("TWILIO_API_SECRET");
+  if (accountSid && apiKey && apiSecret) return "api_key";
+
+  const legacySid = envValue("TWILIO_SID") || accountSid;
+  if (legacySid && envValue("TWILIO_AUTH_TOKEN")) return "auth_token";
+  return "none";
+};
+
+export const isTwilioConfigured = () =>
+  getTwilioAuthMode() !== "none" && Boolean(getSmsSender());
+
+export const getSmsConfigStatus = () => ({
+  enabled: envValue("SMS_NOTIFICATIONS_ENABLED") === "true",
+  configured: isTwilioConfigured(),
+  authMode: getTwilioAuthMode(),
+  senderConfigured: Boolean(getSmsSender()),
+  adminRecipientConfigured: adminSmsRecipients().length > 0,
+});
+
+let cachedClient = null;
+let cachedClientKey = "";
 
 const getClient = () => {
-  if (twilioClient) return twilioClient;
-  const sid = process.env.TWILIO_SID;
-  const token = process.env.TWILIO_AUTH_TOKEN;
-  if (!sid || !token) return null;
-  twilioClient = twilio(sid, token);
-  return twilioClient;
+  const mode = getTwilioAuthMode();
+  if (mode === "none") return null;
+
+  const accountSid = envValue("TWILIO_ACCOUNT_SID") || envValue("TWILIO_SID");
+  const cacheKey =
+    mode === "api_key"
+      ? `${mode}:${accountSid}:${envValue("TWILIO_API_KEY")}:${envValue("TWILIO_API_SECRET")}`
+      : `${mode}:${accountSid}:${envValue("TWILIO_AUTH_TOKEN")}`;
+
+  if (cachedClient && cachedClientKey === cacheKey) return cachedClient;
+
+  try {
+    cachedClient =
+      mode === "api_key"
+        ? twilio(envValue("TWILIO_API_KEY"), envValue("TWILIO_API_SECRET"), { accountSid })
+        : twilio(accountSid, envValue("TWILIO_AUTH_TOKEN"));
+    cachedClientKey = cacheKey;
+    return cachedClient;
+  } catch (error) {
+    cachedClient = null;
+    cachedClientKey = "";
+    console.error("SMS client configuration failed:", {
+      code: error?.code || null,
+      status: error?.status || null,
+    });
+    return null;
+  }
 };
 
 /**
  * Send a single SMS. Always resolves to a result object; never throws.
+ * `status` is Twilio's initial message status (usually "queued" or "accepted");
+ * use getSmsMessageStatus(sid) to confirm final delivery.
  */
 export const sendSms = async ({ to, body }) => {
   if (process.env.NODE_ENV === "test") {
@@ -66,7 +109,7 @@ export const sendSms = async ({ to, body }) => {
     return { sent: false, reason: "disabled" };
   }
 
-  const from = process.env.TWILIO_PHONE;
+  const from = getSmsSender();
   const client = getClient();
   if (!client || !from) {
     return { sent: false, reason: "not_configured" };
@@ -76,7 +119,8 @@ export const sendSms = async ({ to, body }) => {
   if (!normalizedTo) {
     return { sent: false, reason: "invalid_number" };
   }
-  if (!body || typeof body !== "string" || !body.trim()) {
+  const text = typeof body === "string" ? body.trim() : "";
+  if (!text) {
     return { sent: false, reason: "empty_body" };
   }
 
@@ -84,16 +128,64 @@ export const sendSms = async ({ to, body }) => {
     const message = await client.messages.create({
       to: normalizedTo,
       from,
-      body: body.trim(),
+      body: text,
     });
-    return { sent: true, sid: message?.sid || null };
+    return {
+      sent: true,
+      sid: message?.sid || null,
+      status: message?.status || null,
+    };
   } catch (error) {
     console.error("SMS delivery failed:", {
       code: error?.code || null,
       status: error?.status || null,
-      message: error?.message || "Unknown SMS error",
       to: maskPhone(normalizedTo),
     });
-    return { sent: false, reason: "provider_error" };
+    return {
+      sent: false,
+      reason: "provider_error",
+      code: error?.code || null,
+      status: error?.status || null,
+    };
+  }
+};
+
+/**
+ * Fetch the current delivery status for a Twilio message SID.
+ * Terminal states: delivered, undelivered, failed, canceled.
+ */
+export const getSmsMessageStatus = async (sid) => {
+  const messageSid = String(sid || "").trim();
+  if (!/^(SM|MM)[0-9a-fA-F]{32}$/.test(messageSid)) {
+    return { ok: false, reason: "invalid_sid" };
+  }
+
+  const client = getClient();
+  if (!client) {
+    return { ok: false, reason: "not_configured" };
+  }
+
+  try {
+    const message = await client.messages(messageSid).fetch();
+    return {
+      ok: true,
+      sid: message?.sid || messageSid,
+      status: message?.status || null,
+      errorCode: message?.errorCode ?? null,
+      dateCreated: message?.dateCreated || null,
+      dateSent: message?.dateSent || null,
+      dateUpdated: message?.dateUpdated || null,
+    };
+  } catch (error) {
+    console.error("SMS status lookup failed:", {
+      code: error?.code || null,
+      status: error?.status || null,
+    });
+    return {
+      ok: false,
+      reason: "provider_error",
+      code: error?.code || null,
+      status: error?.status || null,
+    };
   }
 };

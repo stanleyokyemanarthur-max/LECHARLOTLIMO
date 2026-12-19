@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
 
 import { API_ORIGIN } from "../../config/api";
@@ -72,6 +73,8 @@ const titleCase = (value) =>
 
 export default function AdminBookings() {
   const token = useSelector((state) => state.auth.token);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusedBookingId = searchParams.get("booking");
   const [bookings, setBookings] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -128,6 +131,20 @@ export default function AdminBookings() {
     fetchBookings();
     fetchDrivers();
   }, [fetchBookings, fetchDrivers]);
+
+  useEffect(() => {
+    if (!focusedBookingId) return;
+    setFilter("all");
+    setSearch(focusedBookingId);
+  }, [focusedBookingId]);
+
+  const clearFocusedBooking = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("booking");
+    setSearchParams(next, { replace: true });
+    setFilter("all");
+    setSearch("");
+  };
 
   const filteredBookings = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -452,6 +469,20 @@ export default function AdminBookings() {
             />
           </AdminField>
         </div>
+        {focusedBookingId && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--admin-gold-border)] bg-[var(--admin-gold-soft)] px-3 py-2 text-xs text-[var(--admin-gold-strong)]">
+            <span className="break-all">
+              Showing the booking linked from your notification: {focusedBookingId}
+            </span>
+            <AdminButton
+              variant="ghost"
+              size="sm"
+              onClick={clearFocusedBooking}
+            >
+              Clear focus
+            </AdminButton>
+          </div>
+        )}
         {driversError && (
           <p
             role="status"

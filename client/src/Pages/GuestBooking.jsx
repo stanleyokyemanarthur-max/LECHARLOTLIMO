@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion as Motion } from "framer-motion";
 import dayjs from "dayjs";
@@ -23,6 +23,7 @@ import {
   getGuestBookingHeaders,
   loadGuestBookingAccess,
 } from "../utils/guestBookingSession";
+import { formatRelativeTime } from "../utils/relativeTime";
 
 const formatDateTime = (value) =>
   value ? dayjs(value).format("MMM D, YYYY h:mm A") : "—";
@@ -45,6 +46,10 @@ function GuestBooking() {
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [pendingAction, setPendingAction] = useState(null);
+  const [updates, setUpdates] = useState([]);
+  const [updatesLoading, setUpdatesLoading] = useState(true);
+  const [updatesError, setUpdatesError] = useState("");
+  const updatesInFlightRef = useRef(false);
 
   const handleAuthExpired = useCallback(() => {
     clearGuestBookingAccess();
@@ -56,6 +61,54 @@ function GuestBooking() {
       },
     });
   }, [navigate]);
+
+  const loadUpdates = useCallback(
+    async ({ signal } = {}) => {
+      if (!access || updatesInFlightRef.current) return;
+      updatesInFlightRef.current = true;
+      try {
+        const res = await fetch(
+          `${API_ORIGIN}/api/bookings/${encodeURIComponent(access.bookingId)}/updates`,
+          {
+            headers: getGuestBookingHeaders(access),
+            ...(signal ? { signal } : {}),
+          },
+        );
+        if (res.status === 401) {
+          handleAuthExpired();
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data?.message || "Unable to load booking updates.");
+        }
+        setUpdates(Array.isArray(data.notifications) ? data.notifications : []);
+        setUpdatesError("");
+      } catch (err) {
+        if (err.name === "AbortError") return;
+        setUpdatesError("Booking updates could not be loaded.");
+      } finally {
+        updatesInFlightRef.current = false;
+        setUpdatesLoading(false);
+      }
+    },
+    [access, handleAuthExpired],
+  );
+
+  useEffect(() => {
+    if (!access) {
+      setUpdatesLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setUpdatesLoading(true);
+    loadUpdates({ signal: controller.signal });
+    const interval = window.setInterval(() => loadUpdates(), 30000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [access, loadUpdates]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -428,6 +481,79 @@ function GuestBooking() {
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="mt-8 border-t border-[#2a2a2a] pt-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold text-[#D4AF37]">Booking Updates</h2>
+              {updatesLoading && (
+                <span role="status" className="text-xs text-gray-400">
+                  Loading updates...
+                </span>
+              )}
+            </div>
+            {updatesError && updates.length > 0 && (
+              <p role="status" className="mb-3 text-xs text-yellow-300">
+                {updatesError}
+              </p>
+            )}
+            {updatesError && updates.length === 0 ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300"
+              >
+                {updatesError}{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUpdatesLoading(true);
+                    loadUpdates();
+                  }}
+                  className="font-semibold underline transition hover:text-white"
+                >
+                  Try again
+                </button>
+              </p>
+            ) : updates.length === 0 ? (
+              !updatesLoading && (
+                <p className="rounded-xl border border-[#2a2a2a] bg-[#111111] p-4 text-sm text-gray-400">
+                  Updates about payment, confirmation, driver assignment and schedule changes will appear here.
+                </p>
+              )
+            ) : (
+              <ul className="space-y-3">
+                {updates.map((update) => (
+                  <li
+                    key={update.id}
+                    className={`rounded-xl border p-4 ${
+                      update.isRead
+                        ? "border-[#2a2a2a] bg-[#111111]"
+                        : "border-[#D4AF37]/40 bg-[#D4AF37]/10"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          update.isRead ? "bg-transparent" : "bg-[#D4AF37]"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-sm font-semibold text-white">
+                          {update.title}
+                        </p>
+                        <p className="mt-1 break-words text-sm text-gray-300">
+                          {update.message}
+                        </p>
+                        <p className="mt-2 text-xs text-gray-500">
+                          {formatRelativeTime(update.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {actionError && (

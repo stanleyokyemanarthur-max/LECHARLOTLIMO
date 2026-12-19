@@ -22,7 +22,17 @@ const [
   { serializeCustomerBooking, serializeStaffBooking },
   { createQuoteRequest, listQuoteRequests, updateQuoteStatus, serializeQuoteRequest },
   { createBooking },
-  { normalizeSmsNumber, sendSms, isSmsEnabled },
+  {
+    normalizeSmsNumber,
+    sendSms,
+    isSmsEnabled,
+    getTwilioAuthMode,
+    isTwilioConfigured,
+    getSmsSender,
+    getSmsConfigStatus,
+    adminSmsRecipients,
+    getSmsMessageStatus,
+  },
 ] = await Promise.all([
   import("../config/bookingServices.js"),
   import("../utils/bookingSerializer.js"),
@@ -80,6 +90,7 @@ test("Booking schema stores validated serviceType and lifecycle notification fla
     "bookingCreatedNotifiedAdmin",
     "bookingCreatedNotifiedUser",
     "cancellationNotifiedUser",
+    "cancellationNotifiedAdmin",
     "paymentFailedNotifiedUser",
     "paymentFailedNotifiedAdmin",
   ]) {
@@ -335,4 +346,69 @@ test("SMS helpers normalize US numbers and remain disabled without configuration
   const result = await sendSms({ to: "+14045551212", body: "Test message" });
   assert.equal(result.sent, false);
   assert.equal(result.reason, "test");
+});
+
+test("Twilio configuration prefers API Key auth and normalizes sender and admin recipients", async () => {
+  const keys = [
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_API_KEY",
+    "TWILIO_API_SECRET",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_SID",
+    "TWILIO_PHONE",
+    "ADMIN_SMS_PHONE",
+  ];
+  const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+
+  try {
+    for (const key of keys) delete process.env[key];
+    assert.equal(getTwilioAuthMode(), "none");
+    assert.equal(isTwilioConfigured(), false);
+    assert.equal(getSmsConfigStatus().authMode, "none");
+    assert.deepEqual(adminSmsRecipients(), []);
+
+    process.env.TWILIO_PHONE = "(404) 555-1212";
+    assert.equal(getSmsSender(), "+14045551212");
+    assert.equal(isTwilioConfigured(), false);
+
+    process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
+    process.env.TWILIO_API_KEY = `SK${"2".repeat(32)}`;
+    process.env.TWILIO_API_SECRET = "test-api-key-secret-value-32cha";
+    assert.equal(getTwilioAuthMode(), "api_key");
+    assert.equal(isTwilioConfigured(), true);
+
+    const status = getSmsConfigStatus();
+    assert.equal(status.authMode, "api_key");
+    assert.equal(status.configured, true);
+    assert.equal(status.senderConfigured, true);
+    assert.equal(status.adminRecipientConfigured, false);
+
+    process.env.ADMIN_SMS_PHONE = "404-555-1111, +1 (404) 555-1111, invalid";
+    assert.deepEqual(adminSmsRecipients(), ["+14045551111"]);
+    assert.equal(getSmsConfigStatus().adminRecipientConfigured, true);
+
+    delete process.env.TWILIO_API_KEY;
+    delete process.env.TWILIO_API_SECRET;
+    process.env.TWILIO_SID = `AC${"3".repeat(32)}`;
+    process.env.TWILIO_AUTH_TOKEN = "test-auth-token-value";
+    assert.equal(getTwilioAuthMode(), "auth_token");
+    assert.equal(isTwilioConfigured(), true);
+    assert.equal(isSmsEnabled(), false);
+  } finally {
+    for (const key of keys) {
+      if (original[key] === undefined) delete process.env[key];
+      else process.env[key] = original[key];
+    }
+  }
+});
+
+test("SMS status lookup rejects malformed message SIDs without network access", async () => {
+  assert.deepEqual(await getSmsMessageStatus("not-a-message-sid"), {
+    ok: false,
+    reason: "invalid_sid",
+  });
+  assert.deepEqual(await getSmsMessageStatus(""), {
+    ok: false,
+    reason: "invalid_sid",
+  });
 });

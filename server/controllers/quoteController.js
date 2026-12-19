@@ -198,6 +198,17 @@ const sendQuoteNotifications = async (quote) => {
   } catch (error) {
     console.error("Quote request customer email failed:", error.message);
   }
+
+  try {
+    if (quote.phone) {
+      await sendSms({
+        to: quote.phone,
+        body: `Le Charlot Limousine: quote request ${quote.quoteNumber} received. This is a request only - our team will contact you shortly.`,
+      });
+    }
+  } catch (error) {
+    console.error("Quote request customer SMS failed:", error.message);
+  }
 };
 
 export const createQuoteRequest = async (req, res) => {

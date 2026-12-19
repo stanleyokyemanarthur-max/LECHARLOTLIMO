@@ -1,26 +1,6 @@
 import User from "../models/User.js";
 import { sendEmail } from "../lib/sendEmail.js";
-import dotenv from "dotenv";
-import twilio from "twilio";
-
-dotenv.config();
-
-// Initialize Twilio ONLY if credentials exist
-let twilioClient = null;
-
-if (
-  process.env.TWILIO_SID &&
-  process.env.TWILIO_AUTH_TOKEN &&
-  process.env.TWILIO_PHONE
-) {
-  twilioClient = twilio(
-    process.env.TWILIO_SID,
-    process.env.TWILIO_AUTH_TOKEN
-  );
-  console.log("✅ Twilio SMS enabled");
-} else {
-  console.log("⚠️ Twilio SMS disabled (missing credentials)");
-}
+import { sendSms } from "../services/smsNotifications.js";
 
 export const broadcastMessage = async (req, res) => {
   const { channel, subject, message } = req.body;
@@ -53,21 +33,16 @@ export const broadcastMessage = async (req, res) => {
             emailSent++;
           }
 
-          // 📱 SMS
-          if (
-            (channel === "sms" || channel === "both") &&
-            user.phone &&
-            twilioClient
-          ) {
-            await twilioClient.messages.create({
-              body: message,
-              from: process.env.TWILIO_PHONE,
-              to: user.phone,
-            });
-            smsSent++;
+          // 📱 SMS (API-key auth, E.164 normalization, and SMS_NOTIFICATIONS_ENABLED gating)
+          if ((channel === "sms" || channel === "both") && user.phone) {
+            const result = await sendSms({ to: user.phone, body: message });
+            if (result.sent) smsSent++;
           }
         } catch (err) {
-          console.error(`❌ Failed for user ${user.email || user.phone}`, err.message);
+          console.error("Broadcast message failed for user", {
+            userId: user._id?.toString?.() || null,
+            message: err.message,
+          });
         }
       });
 

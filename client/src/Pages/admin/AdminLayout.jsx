@@ -20,6 +20,7 @@ import {
 import { logout } from "../../slices/authSlice";
 import AdminThemeSwitcher from "./theme/AdminThemeSwitcher";
 import { AdminThemeProvider } from "./theme/AdminThemeProvider";
+import NotificationBell from "../../Components/NotificationBell";
 import "./admin-design-system.css";
 
 const navigationGroups = [
@@ -326,7 +327,10 @@ function AdminShell() {
               </p>
             </div>
           </div>
-          <AdminThemeSwitcher />
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <AdminThemeSwitcher />
+            <NotificationBell role="admin" />
+          </div>
         </header>
 
         <div className="admin-shell__content min-h-0 flex-1 p-4 sm:p-6 lg:p-8">

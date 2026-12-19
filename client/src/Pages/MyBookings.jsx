@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dayjs from "dayjs";
 import { motion as Motion } from "framer-motion";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { CalendarDays, CarFront, MapPin, RefreshCw } from "lucide-react";
 
@@ -17,6 +17,7 @@ import {
 } from "./admin/ui";
 import AdminThemeSwitcher from "./admin/theme/AdminThemeSwitcher";
 import { AdminThemeProvider } from "./admin/theme/AdminThemeProvider";
+import NotificationBell from "../Components/NotificationBell";
 import {
   CUSTOMER_THEME_STORAGE_KEY,
   getUserThemeStorageKey,
@@ -56,8 +57,12 @@ function MyBookingsContent() {
   const [error, setError] = useState("");
   const [cancelingId, setCancelingId] = useState(null);
   const [activeGroup, setActiveGroup] = useState("upcoming");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [highlightedId, setHighlightedId] = useState(null);
+  const lastFocusedRef = useRef(null);
   const navigate = useNavigate();
   const { token } = useSelector((state) => state.auth);
+  const focusedBookingId = searchParams.get("booking");
 
   const fetchBookings = useCallback(
     async ({ showLoading = false } = {}) => {
@@ -98,6 +103,38 @@ function MyBookingsContent() {
     const interval = window.setInterval(() => fetchBookings(), 30000);
     return () => window.clearInterval(interval);
   }, [fetchBookings, token, navigate]);
+
+  useEffect(() => {
+    if (!focusedBookingId) {
+      lastFocusedRef.current = null;
+      setHighlightedId(null);
+      return undefined;
+    }
+    const target = bookings.find(
+      (booking) =>
+        String(booking._id) === focusedBookingId ||
+        String(booking.bookingNumber) === focusedBookingId,
+    );
+    if (!target || lastFocusedRef.current === focusedBookingId) return undefined;
+
+    lastFocusedRef.current = focusedBookingId;
+    setActiveGroup(bookingGroup(target));
+    setHighlightedId(target._id);
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .getElementById(`booking-${target._id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+    return () => window.clearTimeout(scrollTimer);
+  }, [bookings, focusedBookingId]);
+
+  const clearFocusedBooking = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("booking");
+    setSearchParams(next, { replace: true });
+    setHighlightedId(null);
+    lastFocusedRef.current = null;
+  };
 
   const cancelBooking = async (id) => {
     if (!window.confirm("Are you sure you want to cancel this booking?")) return;
@@ -214,6 +251,7 @@ function MyBookingsContent() {
                 Refresh
               </AdminButton>
               <AdminThemeSwitcher label="Customer theme" />
+              <NotificationBell role="customer" />
             </div>
           }
         />
@@ -278,6 +316,19 @@ function MyBookingsContent() {
               ))}
             </nav>
 
+            {focusedBookingId && highlightedId && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--admin-gold-border)] bg-[var(--admin-gold-soft)] px-4 py-2 text-xs text-[var(--admin-gold-strong)]">
+                <span>Showing the booking linked from your notification.</span>
+                <AdminButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={clearFocusedBooking}
+                >
+                  Clear focus
+                </AdminButton>
+              </div>
+            )}
+
             {visibleBookings.length === 0 ? (
               <AdminCard>
                 <AdminEmptyState
@@ -297,11 +348,19 @@ function MyBookingsContent() {
                   return (
                     <Motion.div
                       key={booking._id || index}
+                      id={`booking-${booking._id}`}
                       initial={{ opacity: 0, y: 18 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.3, delay: Math.min(index * 0.04, 0.2) }}
                     >
-                      <AdminCard flush className="h-full overflow-hidden">
+                      <AdminCard
+                        flush
+                        className={`h-full overflow-hidden ${
+                          highlightedId === booking._id
+                            ? "ring-2 ring-[var(--admin-gold)]"
+                            : ""
+                        }`}
+                      >
                         {image && (
                           <img
                             src={image}

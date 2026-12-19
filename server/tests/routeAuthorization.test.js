@@ -18,19 +18,23 @@ const [
   { default: bookingRoutes },
   { default: paymentRoutes },
   { default: driverNotificationRoutes },
+  { default: notificationRoutes },
   { default: paypalRoutes },
   { default: Booking },
   { default: Car },
   { default: User },
+  { default: Notification },
   { default: paypalClient },
 ] = await Promise.all([
   import("../routes/bookingRoutes.js"),
   import("../routes/paymentRoutes.js"),
   import("../routes/driverNotificationRoutes.js"),
+  import("../routes/notificationRoutes.js"),
   import("../routes/paypalRoutes.js"),
   import("../models/Booking.js"),
   import("../models/Car.js"),
   import("../models/User.js"),
+  import("../models/Notification.js"),
   import("../config/paypal.js"),
 ]);
 
@@ -46,6 +50,11 @@ const originalBookingFindById = Booking.findById;
 const originalBookingCreate = Booking.create;
 const originalBookingCountDocuments = Booking.countDocuments;
 const originalUserFindById = User.findById;
+const originalNotificationFind = Notification.find;
+const originalNotificationFindOne = Notification.findOne;
+const originalNotificationCountDocuments = Notification.countDocuments;
+const originalNotificationUpdateOne = Notification.updateOne;
+const originalNotificationUpdateMany = Notification.updateMany;
 const originalPayPalExecute = paypalClient.execute;
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 const stripeSessionsPrototype = Object.getPrototypeOf(stripe.checkout.sessions);
@@ -75,6 +84,18 @@ User.findById = () => {
   databaseOperations += 1;
   throw new Error("Database operation must not run for unauthenticated requests");
 };
+for (const method of [
+  "find",
+  "findOne",
+  "countDocuments",
+  "updateOne",
+  "updateMany",
+]) {
+  Notification[method] = () => {
+    databaseOperations += 1;
+    throw new Error("Notification lookup must not run before authentication");
+  };
+}
 paypalClient.execute = async () => {
   paypalOperations += 1;
   throw new Error("PayPal operation must not run for unauthenticated requests");
@@ -90,6 +111,7 @@ before(async () => {
   app.use("/api/bookings", bookingRoutes);
   app.use("/api/payments", paymentRoutes);
   app.use("/api/driver/notifications", driverNotificationRoutes);
+  app.use("/api/notifications", notificationRoutes);
   app.use("/api/paypal", paypalRoutes);
 
   server = app.listen(0, "127.0.0.1");
@@ -104,6 +126,11 @@ after(async () => {
   Booking.create = originalBookingCreate;
   Booking.countDocuments = originalBookingCountDocuments;
   User.findById = originalUserFindById;
+  Notification.find = originalNotificationFind;
+  Notification.findOne = originalNotificationFindOne;
+  Notification.countDocuments = originalNotificationCountDocuments;
+  Notification.updateOne = originalNotificationUpdateOne;
+  Notification.updateMany = originalNotificationUpdateMany;
   paypalClient.execute = originalPayPalExecute;
   stripeSessionsPrototype.create = originalStripeCreate;
   if (server) {
@@ -235,6 +262,29 @@ test("unauthenticated driver notification access is rejected before database acc
   await assertUnauthenticatedRequestIsRejected("/api/driver/notifications", {
     method: "GET",
   });
+});
+
+test("unauthenticated in-app notification routes are rejected before database access", async () => {
+  await assertUnauthenticatedRequestIsRejected("/api/notifications", {
+    method: "GET",
+  });
+  await assertUnauthenticatedRequestIsRejected("/api/notifications/unread-count", {
+    method: "GET",
+  });
+  await assertUnauthenticatedRequestIsRejected("/api/notifications/read-all", {
+    method: "PATCH",
+  });
+  await assertUnauthenticatedRequestIsRejected(
+    "/api/notifications/507f1f77bcf86cd799439011/read",
+    { method: "PATCH" },
+  );
+});
+
+test("unauthenticated booking updates lookup is rejected before database access", async () => {
+  await assertUnauthenticatedRequestIsRejected(
+    "/api/bookings/507f1f77bcf86cd799439011/updates",
+    { method: "GET" },
+  );
 });
 
 test("unauthenticated payment verification is rejected before database access", async () => {

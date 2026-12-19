@@ -17,7 +17,7 @@ import {
   getUserThemeStorageKey,
 } from "../admin/theme/adminTheme";
 import "../admin/admin-design-system.css";
-import DriverNotificationBell from "./DriverNotificationBell";
+import NotificationBell from "../../Components/NotificationBell";
 
 const FOCUSABLE_SELECTOR =
   "a[href], button:not([disabled]), [tabindex]:not([tabindex='-1'])";
@@ -223,7 +223,7 @@ function DriverShell() {
           </div>
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <AdminThemeSwitcher label="Driver theme" />
-            <DriverNotificationBell />
+            <NotificationBell role="driver" />
           </div>
         </header>
 

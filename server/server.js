@@ -11,6 +11,7 @@ import authRoutes from "./routes/authRoute.js";
 import carRoutes from "./routes/carRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
 import driverNotificationRoutes from "./routes/driverNotificationRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
@@ -77,6 +78,7 @@ const startServer = async () => {
     app.use("/api/admin", adminRoutes);
     app.use("/api/bookings", bookingRoutes);
     app.use("/api/driver/notifications", driverNotificationRoutes);
+    app.use("/api/notifications", notificationRoutes);
     app.use("/api/users", userRoutes);
     app.use("/api/payments", paymentRoutes);
     app.use("/api/contact", contactRoutes);

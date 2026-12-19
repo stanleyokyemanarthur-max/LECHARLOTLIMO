@@ -47,6 +47,12 @@ import {
   notifyBookingCancelled,
   notifyBookingCreated,
 } from "../services/bookingNotifications.js";
+import {
+  notifyBookingDetailsChangedInApp,
+  notifyBookingStatusChangedInApp,
+  notifyDriverAssignmentInApp,
+  notifyDriverUnassignedInApp,
+} from "../services/inAppNotifications.js";
 import { sendSms } from "../services/smsNotifications.js";
 /* 
 ==============================
@@ -545,6 +551,9 @@ export const assignDriver = async (req, res) => {
 
     if (!booking) return res.status(404).json({ error: "Booking not found" });
 
+    const previousDriverId = booking.driver || null;
+    const previousAssignmentId = booking.driverAssignmentId || null;
+
     if (driverId === null || driverId === "null" || driverId === "") {
       await session.withTransaction(async () => {
         booking.driver = null;
@@ -557,6 +566,20 @@ export const assignDriver = async (req, res) => {
         .populate("user")
         .populate("car")
         .populate("driver", "name email");
+
+      try {
+        if (previousDriverId) {
+          await notifyDriverUnassignedInApp(updated, {
+            previousDriverId,
+            eventId: previousAssignmentId || booking._id,
+          });
+        }
+      } catch (notificationError) {
+        console.error(
+          "Driver unassignment notification failed:",
+          notificationError.message
+        );
+      }
 
       return res.json(serializeStaffBooking(updated));
     }
@@ -591,6 +614,21 @@ export const assignDriver = async (req, res) => {
       .populate("user", "name email phone")
       .populate("car", "name")
       .populate("driver", "name email");
+
+    try {
+      await notifyDriverAssignmentInApp(updated, {
+        driverId: driver._id,
+        previousDriverId: sameDriver ? null : previousDriverId,
+        assignmentId,
+        isNewAssignment: !hasAssignmentEvent,
+      });
+    } catch (notificationError) {
+      console.error(
+        "Driver assignment notification failed:",
+        notificationError.message
+      );
+    }
+
     const contact = getBookingContact(updated);
     try {
       await sendEmail({
@@ -800,7 +838,7 @@ export const getDriverBookings = async (req, res) => {
 const cancellationConflict = (message) =>
   Object.assign(new Error(message), { statusCode: 409 });
 
-const cancelPendingBooking = async (booking) => {
+const cancelPendingBooking = async (booking, { cancelledBy } = {}) => {
   if (!booking) {
     throw Object.assign(new Error("Booking not found"), { statusCode: 404 });
   }
@@ -861,7 +899,9 @@ const cancelPendingBooking = async (booking) => {
 
   await releaseRewardForBooking(cancelledBooking);
 
-  await notifyBookingCancelled(cancelledBooking);
+  await notifyBookingCancelled(cancelledBooking, {
+    cancelledBy: cancelledBy || (booking.user ? "customer" : "guest"),
+  });
 
   return cancelledBooking;
 };
@@ -882,6 +922,7 @@ export const updateBookingStatus = async (req, res) => {
 
   try {
     let booking;
+    let statusTransition = null;
 
     if (isAdmin && req.body.status === "cancelled") {
       booking = await Booking.findById(req.params.id);
@@ -889,7 +930,9 @@ export const updateBookingStatus = async (req, res) => {
         return res.status(404).json({ error: "Booking not found" });
       }
 
-      const cancelledBooking = await cancelPendingBooking(booking);
+      const cancelledBooking = await cancelPendingBooking(booking, {
+        cancelledBy: "admin",
+      });
       return res.json(serializeStaffBooking(cancelledBooking));
     }
 
@@ -967,6 +1010,12 @@ export const updateBookingStatus = async (req, res) => {
         booking.notificationFlags = {};
       }
 
+      statusTransition = {
+        previousStatus: prevStatus,
+        newStatus,
+        changed: prevStatus !== newStatus,
+      };
+
       await booking.save({ session });
     });
 
@@ -977,6 +1026,19 @@ export const updateBookingStatus = async (req, res) => {
       .populate("user", "name email phone")
       .populate("car")
       .populate("driver", "name email phone");
+
+    try {
+      await notifyBookingStatusChangedInApp(freshBooking, {
+        newStatus: freshBooking.status,
+        previousStatus: statusTransition?.previousStatus,
+        actor: isDriver ? "driver" : "admin",
+      });
+    } catch (notificationError) {
+      console.error(
+        "Booking status in-app notification failed:",
+        notificationError.message
+      );
+    }
 
     const contact = getBookingContact(freshBooking);
     const userEmail = contact.email;
@@ -998,47 +1060,67 @@ export const updateBookingStatus = async (req, res) => {
       </div>
     `;
 
+    const customerReachable = Boolean(userEmail || contact.phone);
     try {
       if (
-        userEmail &&
+        customerReachable &&
         freshBooking.status === "confirmed" &&
         !freshBooking.notificationFlags.bookingConfirmedNotifiedUser
       ) {
-        await sendEmail({
-          to: userEmail,
-          subject: `Booking Confirmed — Le Charlot Limousine (${bookingRef})`,
-          html: emailShell(`
-            <h2 style="color:#f2d27a;margin-top:0;">Booking Confirmed</h2>
-            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
-            <p>Your ${escapeHtml(serviceLabel.toLowerCase())} reservation is confirmed. We look forward to chauffering you.</p>
-            ${tripSummaryHtml}
-          `),
-        });
+        const paymentSettled =
+          freshBooking.paymentStatus === "paid" ||
+          freshBooking.isPaid === true ||
+          !(Number(freshBooking.totalPrice) > 0);
 
-        freshBooking.notificationFlags.bookingConfirmedNotifiedUser = true;
-        if (contact.phone) {
-          await sendSms({
-            to: contact.phone,
-            body: `Le Charlot Limousine: reservation ${bookingRef} is confirmed. ${serviceLabel} — pickup ${pickupTime}.`,
-          });
+        if (paymentSettled) {
+          if (userEmail) {
+            try {
+              await sendEmail({
+                to: userEmail,
+                subject: `Booking Confirmed — Le Charlot Limousine (${bookingRef})`,
+                html: emailShell(`
+                  <h2 style="color:#f2d27a;margin-top:0;">Booking Confirmed</h2>
+                  <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+                  <p>Your ${escapeHtml(serviceLabel.toLowerCase())} reservation is confirmed. We look forward to chauffering you.</p>
+                  ${tripSummaryHtml}
+                `),
+              });
+            } catch (emailError) {
+              console.error("Booking confirmed customer email failed:", emailError.message);
+            }
+          }
+
+          freshBooking.notificationFlags.bookingConfirmedNotifiedUser = true;
+          if (contact.phone) {
+            await sendSms({
+              to: contact.phone,
+              body: `Le Charlot Limousine: reservation ${bookingRef} is confirmed. ${serviceLabel}, pickup ${pickupTime}.`,
+            });
+          }
         }
       }
 
       if (
-        userEmail &&
+        customerReachable &&
         freshBooking.status === "enroute" &&
         !freshBooking.notificationFlags.enrouteNotifiedUser
       ) {
-        await sendEmail({
-          to: userEmail,
-          subject: `Your Chauffeur Is En Route — ${bookingRef}`,
-          html: emailShell(`
-            <h2 style="color:#f2d27a;margin-top:0;">Your Chauffeur Is En Route</h2>
-            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
-            <p>Your chauffeur is on the way for your ${escapeHtml(serviceLabel.toLowerCase())} reservation.</p>
-            ${tripSummaryHtml}
-          `),
-        });
+        if (userEmail) {
+          try {
+            await sendEmail({
+              to: userEmail,
+              subject: `Your Chauffeur Is En Route — ${bookingRef}`,
+              html: emailShell(`
+                <h2 style="color:#f2d27a;margin-top:0;">Your Chauffeur Is En Route</h2>
+                <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+                <p>Your chauffeur is on the way for your ${escapeHtml(serviceLabel.toLowerCase())} reservation.</p>
+                ${tripSummaryHtml}
+              `),
+            });
+          } catch (emailError) {
+            console.error("En route customer email failed:", emailError.message);
+          }
+        }
 
         freshBooking.notificationFlags.enrouteNotifiedUser = true;
         if (contact.phone) {
@@ -1054,18 +1136,21 @@ export const updateBookingStatus = async (req, res) => {
         freshBooking.status === "completed" &&
         !freshBooking.notificationFlags.completedNotifiedUser
       ) {
-        await sendEmail({
-          to: userEmail,
-          subject: `Trip Completed — Thank You (${bookingRef})`,
-          html: emailShell(`
-            <h2 style="color:#f2d27a;margin-top:0;">Trip Completed</h2>
-            <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
-            <p>Thank you for riding with Le Charlot Limousine. We hope you enjoyed your ${escapeHtml(serviceLabel.toLowerCase())} experience.</p>
-            ${tripSummaryHtml}
-          `),
-        });
-
-        freshBooking.notificationFlags.completedNotifiedUser = true;
+        try {
+          await sendEmail({
+            to: userEmail,
+            subject: `Trip Completed — Thank You (${bookingRef})`,
+            html: emailShell(`
+              <h2 style="color:#f2d27a;margin-top:0;">Trip Completed</h2>
+              <p>Dear ${escapeHtml(contact.name || "Valued Client")},</p>
+              <p>Thank you for riding with Le Charlot Limousine. We hope you enjoyed your ${escapeHtml(serviceLabel.toLowerCase())} experience.</p>
+              ${tripSummaryHtml}
+            `),
+          });
+          freshBooking.notificationFlags.completedNotifiedUser = true;
+        } catch (emailError) {
+          console.error("Trip completed customer email failed:", emailError.message);
+        }
       }
 
       await freshBooking.save();
@@ -1097,12 +1182,330 @@ export const cancelBooking = async (req, res) => {
     const booking = req.accessibleBooking || await Booking.findById(req.params.id);
     assertBookingAccess(req, booking);
 
-    const cancelledBooking = await cancelPendingBooking(booking);
+    const cancelledBooking = await cancelPendingBooking(booking, {
+      cancelledBy: req.user ? "customer" : "guest",
+    });
     return res.json({
       message: "Booking cancelled",
       booking: serializeCustomerBooking(cancelledBooking),
     });
   } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message });
+  }
+};
+
+const DETAIL_TEXT_FIELDS = {
+  pickupLocation: { max: 300, required: true },
+  dropoffLocation: { max: 300, required: true },
+  flightNumber: { max: 40 },
+  specialRequests: { max: 500 },
+};
+const DETAIL_DATE_FIELDS = ["pickupDate", "dropoffDate"];
+const DETAIL_BOOLEAN_FIELDS = ["pickupIsAirport", "dropoffIsAirport"];
+const DETAIL_NUMBER_FIELDS = {
+  passengers: { min: 1, max: 20 },
+  luggage: { min: 0, max: 50 },
+};
+const RETURN_TRIP_TEXT_FIELDS = {
+  pickupLocation: { max: 300, required: true },
+  dropoffLocation: { max: 300, required: true },
+  flightNumber: { max: 40 },
+};
+const RETURN_TRIP_DATE_FIELDS = ["pickupDate", "dropoffDate"];
+const RETURN_TRIP_BOOLEAN_FIELDS = ["pickupIsAirport", "dropoffIsAirport"];
+
+/**
+ * Admin-only trip detail update. Only trip fields are mutable here; pricing,
+ * payment state, status and driver assignment keep their dedicated flows.
+ * Changed fields trigger customer/guest and assigned-driver in-app updates.
+ */
+export const updateBookingDetails = async (req, res) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({ error: "Not authorized as admin" });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ error: "Booking not found" });
+    }
+    if (["cancelled", "expired", "completed"].includes(booking.status)) {
+      return res.status(409).json({
+        error: "Completed, cancelled or expired bookings cannot be modified",
+      });
+    }
+
+    const body = req.body || {};
+    const allowedKeys = new Set([
+      ...Object.keys(DETAIL_TEXT_FIELDS),
+      ...DETAIL_DATE_FIELDS,
+      ...DETAIL_BOOLEAN_FIELDS,
+      ...Object.keys(DETAIL_NUMBER_FIELDS),
+      "returnTrip",
+    ]);
+    const suppliedKeys = Object.keys(body).filter(
+      (key) => body[key] !== undefined
+    );
+    if (!suppliedKeys.length) {
+      return res.status(400).json({ error: "No booking detail fields provided" });
+    }
+    const unknownKey = suppliedKeys.find((key) => !allowedKeys.has(key));
+    if (unknownKey) {
+      return res
+        .status(400)
+        .json({ error: `Unsupported booking detail field: ${unknownKey}` });
+    }
+
+    const updates = {};
+    const changes = {};
+
+    for (const [field, rule] of Object.entries(DETAIL_TEXT_FIELDS)) {
+      if (body[field] === undefined) continue;
+      let nextValue;
+      if (body[field] === null) {
+        if (rule.required) {
+          return res.status(400).json({ error: `${field} is required` });
+        }
+        nextValue = field === "specialRequests" ? "" : null;
+      } else {
+        if (typeof body[field] !== "string") {
+          return res.status(400).json({ error: `Invalid ${field}` });
+        }
+        nextValue = body[field].trim();
+        if (rule.required && !nextValue) {
+          return res.status(400).json({ error: `${field} is required` });
+        }
+        if (field === "flightNumber" && !nextValue) nextValue = null;
+        if (nextValue && nextValue.length > rule.max) {
+          return res
+            .status(400)
+            .json({ error: `${field} must be ${rule.max} characters or fewer` });
+        }
+      }
+      const current = field === "specialRequests"
+        ? booking[field] || ""
+        : booking[field] ?? null;
+      if ((current ?? "") !== (nextValue ?? "")) {
+        updates[field] = nextValue;
+        changes[field] = nextValue;
+      }
+    }
+
+    for (const field of DETAIL_DATE_FIELDS) {
+      if (body[field] === undefined) continue;
+      if (!body[field]) {
+        return res.status(400).json({ error: `${field} is required` });
+      }
+      const parsed = new Date(body[field]);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: `Invalid ${field}` });
+      }
+      const currentMs = booking[field]
+        ? new Date(booking[field]).getTime()
+        : null;
+      if (currentMs !== parsed.getTime()) {
+        updates[field] = parsed;
+        changes[field] = parsed.toISOString();
+      }
+    }
+
+    const finalPickup = updates.pickupDate || booking.pickupDate;
+    const finalDropoff = updates.dropoffDate || booking.dropoffDate;
+    if (
+      finalPickup &&
+      finalDropoff &&
+      new Date(finalDropoff).getTime() < new Date(finalPickup).getTime()
+    ) {
+      return res.status(400).json({
+        error: "Drop-off date/time must be after pickup date/time",
+      });
+    }
+
+    for (const field of DETAIL_BOOLEAN_FIELDS) {
+      if (body[field] === undefined) continue;
+      if (typeof body[field] !== "boolean") {
+        return res.status(400).json({ error: `Invalid ${field}` });
+      }
+      if (Boolean(booking[field]) !== body[field]) {
+        updates[field] = body[field];
+        changes[field] = body[field];
+      }
+    }
+
+    for (const [field, rule] of Object.entries(DETAIL_NUMBER_FIELDS)) {
+      if (body[field] === undefined) continue;
+      const nextNumber = Number(body[field]);
+      if (
+        !Number.isInteger(nextNumber) ||
+        nextNumber < rule.min ||
+        nextNumber > rule.max
+      ) {
+        return res.status(400).json({ error: `Invalid ${field}` });
+      }
+      if (Number(booking[field]) !== nextNumber) {
+        updates[field] = nextNumber;
+        changes[field] = nextNumber;
+      }
+    }
+
+    if (body.returnTrip !== undefined) {
+      if (booking.tripType !== "roundTrip") {
+        return res.status(400).json({
+          error: "Return trip details are only available for round-trip bookings",
+        });
+      }
+      const returnBody = body.returnTrip;
+      if (!returnBody || typeof returnBody !== "object" || Array.isArray(returnBody)) {
+        return res.status(400).json({ error: "Invalid returnTrip" });
+      }
+      const allowedReturnKeys = new Set([
+        ...Object.keys(RETURN_TRIP_TEXT_FIELDS),
+        ...RETURN_TRIP_DATE_FIELDS,
+        ...RETURN_TRIP_BOOLEAN_FIELDS,
+      ]);
+      const unknownReturnKey = Object.keys(returnBody).find(
+        (key) => returnBody[key] !== undefined && !allowedReturnKeys.has(key)
+      );
+      if (unknownReturnKey) {
+        return res.status(400).json({
+          error: `Unsupported returnTrip field: ${unknownReturnKey}`,
+        });
+      }
+
+      const nextReturn = {
+        pickupLocation: booking.returnTrip?.pickupLocation ?? null,
+        dropoffLocation: booking.returnTrip?.dropoffLocation ?? null,
+        pickupDate: booking.returnTrip?.pickupDate ?? null,
+        dropoffDate: booking.returnTrip?.dropoffDate ?? null,
+        flightNumber: booking.returnTrip?.flightNumber ?? null,
+        pickupIsAirport: Boolean(booking.returnTrip?.pickupIsAirport),
+        dropoffIsAirport: Boolean(booking.returnTrip?.dropoffIsAirport),
+      };
+      let returnChanged = false;
+
+      for (const [field, rule] of Object.entries(RETURN_TRIP_TEXT_FIELDS)) {
+        if (returnBody[field] === undefined) continue;
+        let nextValue;
+        if (returnBody[field] === null) {
+          if (rule.required) {
+            return res
+              .status(400)
+              .json({ error: `returnTrip.${field} is required` });
+          }
+          nextValue = null;
+        } else {
+          if (typeof returnBody[field] !== "string") {
+            return res
+              .status(400)
+              .json({ error: `Invalid returnTrip.${field}` });
+          }
+          nextValue = returnBody[field].trim();
+          if (rule.required && !nextValue) {
+            return res
+              .status(400)
+              .json({ error: `returnTrip.${field} is required` });
+          }
+          if (field === "flightNumber" && !nextValue) nextValue = null;
+          if (nextValue && nextValue.length > rule.max) {
+            return res.status(400).json({
+              error: `returnTrip.${field} must be ${rule.max} characters or fewer`,
+            });
+          }
+        }
+        if ((nextReturn[field] ?? null) !== (nextValue ?? null)) {
+          nextReturn[field] = nextValue;
+          changes[`returnTrip.${field}`] = nextValue;
+          returnChanged = true;
+        }
+      }
+
+      for (const field of RETURN_TRIP_DATE_FIELDS) {
+        if (returnBody[field] === undefined) continue;
+        let nextDate = null;
+        if (returnBody[field] !== null) {
+          const parsed = new Date(returnBody[field]);
+          if (Number.isNaN(parsed.getTime())) {
+            return res
+              .status(400)
+              .json({ error: `Invalid returnTrip.${field}` });
+          }
+          nextDate = parsed;
+        }
+        const currentMs = nextReturn[field]
+          ? new Date(nextReturn[field]).getTime()
+          : null;
+        const nextMs = nextDate ? nextDate.getTime() : null;
+        if (currentMs !== nextMs) {
+          nextReturn[field] = nextDate;
+          changes[`returnTrip.${field}`] = nextDate
+            ? nextDate.toISOString()
+            : null;
+          returnChanged = true;
+        }
+      }
+
+      if (
+        nextReturn.pickupDate &&
+        nextReturn.dropoffDate &&
+        new Date(nextReturn.dropoffDate).getTime() <
+          new Date(nextReturn.pickupDate).getTime()
+      ) {
+        return res.status(400).json({
+          error: "Return drop-off date/time must be after return pickup date/time",
+        });
+      }
+
+      for (const field of RETURN_TRIP_BOOLEAN_FIELDS) {
+        if (returnBody[field] === undefined) continue;
+        if (typeof returnBody[field] !== "boolean") {
+          return res
+            .status(400)
+            .json({ error: `Invalid returnTrip.${field}` });
+        }
+        if (Boolean(nextReturn[field]) !== returnBody[field]) {
+          nextReturn[field] = returnBody[field];
+          changes[`returnTrip.${field}`] = returnBody[field];
+          returnChanged = true;
+        }
+      }
+
+      if (returnChanged) updates.returnTrip = nextReturn;
+    }
+
+    if (!Object.keys(changes).length) {
+      return res.json(serializeStaffBooking(booking));
+    }
+
+    for (const [field, value] of Object.entries(updates)) {
+      booking[field] = value;
+    }
+    await booking.save();
+
+    const updated = await Booking.findById(booking._id)
+      .populate("user", "name email phone")
+      .populate("car")
+      .populate("driver", "name email phone");
+    const notifiedBooking = updated || booking;
+
+    try {
+      const updatedAt = notifiedBooking.updatedAt || booking.updatedAt;
+      await notifyBookingDetailsChangedInApp(notifiedBooking, {
+        changes,
+        updatedAt,
+        eventKey: updatedAt ? new Date(updatedAt).getTime() : Date.now(),
+      });
+    } catch (notificationError) {
+      console.error(
+        "Booking details in-app notification failed:",
+        notificationError.message
+      );
+    }
+
+    return res.json(serializeStaffBooking(notifiedBooking));
+  } catch (err) {
+    if (err.name === "CastError") {
+      return res.status(400).json({ error: "Invalid booking ID" });
+    }
     return res.status(err.statusCode || 500).json({ error: err.message });
   }
 };
