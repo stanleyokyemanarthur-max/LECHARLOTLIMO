@@ -1,49 +1,83 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHero from "../Components/PageHero";
 import fleetData from "../data/fleetData";
-import { motion as Motion, useReducedMotion } from "framer-motion";
 import {
   ChevronRight,
   Users,
   Briefcase,
-  Armchair,
-  Radio,
-  Music,
-  GlassWater,
-  Sparkles,
+  Check,
 } from "lucide-react";
 
-const featureIcons = [
-  Users,
-  Briefcase,
-  Armchair,
-  Sparkles,
-  Radio,
-  Music,
-  GlassWater,
+// The Fleet page showcases only the four vehicle categories currently offered.
+// Other catalogue entries remain in fleetData for their existing detail routes
+// and metadata until a separate, approved change removes them there.
+const FLEET_PAGE_SLUGS = [
+  "cadillac-escalade",
+  "chevrolet-suburban",
+  "gmc-yukon-denali",
+  "sprinter-van",
 ];
 
-function getFeatureIcon(index) {
-  return featureIcons[index] || Sparkles;
-}
+const fleetVehicles = FLEET_PAGE_SLUGS.map((slug) =>
+  fleetData.find((vehicle) => vehicle.slug === slug),
+).filter(Boolean);
+
+// Presentation-only image and copy mapping for the showroom cards. Vehicle
+// data, booking links, detail pages and SEO metadata are left untouched.
+const SHOWROOM_PRESENTATION = {
+  "cadillac-escalade": {
+    src: "/images/fleet-showcase/cadillac-escalade.png",
+    alt: "Cadillac Escalade luxury SUV",
+    summary:
+      "Flagship luxury SUV for executive airport transfers and VIP travel.",
+  },
+  "chevrolet-suburban": {
+    src: "/images/fleet-showcase/chevrolet-suburban.png",
+    alt: "Chevrolet Suburban full-size SUV",
+    summary:
+      "Full-size SUV with generous space for groups and corporate travel.",
+  },
+  "gmc-yukon-denali": {
+    src: "/images/fleet-showcase/gmc-yukon-denali.png",
+    alt: "GMC Yukon Denali luxury SUV",
+    summary:
+      "Refined luxury SUV pairing quiet comfort with commanding presence.",
+  },
+  "sprinter-van": {
+    src: "/images/fleet-showcase/mercedes-sprinter.png",
+    alt: "Mercedes-Benz Sprinter Van passenger van",
+    summary:
+      "Executive passenger van designed for corporate groups and events.",
+  },
+};
+
+const getShowroomPresentation = (vehicle) => {
+  const presentation = SHOWROOM_PRESENTATION[vehicle.slug];
+  if (presentation?.src) {
+    return {
+      src: presentation.src,
+      alt: presentation.alt || `${vehicle.name} chauffeur vehicle`,
+      summary: presentation.summary || vehicle.description,
+    };
+  }
+
+  return {
+    src: vehicle.mainImage,
+    alt: `${vehicle.name} chauffeur vehicle`,
+    summary: vehicle.description,
+  };
+};
 
 const ALL_CATEGORIES = "all";
+const MAX_CARD_FEATURES = 3;
 
 function FleetPage() {
-  const prefersReducedMotion = useReducedMotion();
-  const [motionReady, setMotionReady] = useState(false);
   const [activeCategory, setActiveCategory] = useState(ALL_CATEGORIES);
-
-  useEffect(() => {
-    if (!prefersReducedMotion) setMotionReady(true);
-  }, [prefersReducedMotion]);
-
-  const enableReveal = motionReady && !prefersReducedMotion;
 
   const categories = useMemo(() => {
     const unique = [];
-    fleetData.forEach((vehicle) => {
+    fleetVehicles.forEach((vehicle) => {
       if (!unique.includes(vehicle.category)) unique.push(vehicle.category);
     });
     return unique;
@@ -52,8 +86,10 @@ function FleetPage() {
   const visibleVehicles = useMemo(
     () =>
       activeCategory === ALL_CATEGORIES
-        ? fleetData
-        : fleetData.filter((vehicle) => vehicle.category === activeCategory),
+        ? fleetVehicles
+        : fleetVehicles.filter(
+            (vehicle) => vehicle.category === activeCategory,
+          ),
     [activeCategory],
   );
 
@@ -61,16 +97,17 @@ function FleetPage() {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: "Le Charlot Limousine Fleet",
-    itemListElement: fleetData.map((vehicle, index) => ({
+    numberOfItems: fleetVehicles.length,
+    itemListElement: fleetVehicles.map((vehicle, index) => ({
       "@type": "ListItem",
       position: index + 1,
       item: {
         "@type": "Vehicle",
         name: vehicle.name,
         category: vehicle.category,
-        description: vehicle.description,
+        description: getShowroomPresentation(vehicle).summary,
         image: new URL(
-          vehicle.mainImage,
+          getShowroomPresentation(vehicle).src,
           "https://www.lecharlotlimousine.com/",
         ).toString(),
         url: `https://www.lecharlotlimousine.com/fleet/${vehicle.slug}`,
@@ -79,7 +116,7 @@ function FleetPage() {
   };
 
   return (
-    <main className="lc-page">
+    <main className="lc-page lc-fleet-page">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -87,160 +124,144 @@ function FleetPage() {
         }}
       />
       <PageHero
-        eyebrow="The fleet"
-        title="A considered collection."
-        description="Explore the vehicles available for your journey, with capacity and comfort details to help you choose. Availability is confirmed for your travel date during booking."
+        eyebrow="The Collection"
+        title={
+          <>
+            Our{" "}
+            <em className="lc-fleet-page__title-accent">Fleet</em>
+          </>
+        }
+        description="A curated collection of executive SUVs and a flagship passenger van, each prepared for airport transfers, corporate travel and milestone occasions across Atlanta. Availability is confirmed for your travel date during booking."
       />
 
-      <div className="mb-10 flex flex-col items-center gap-4">
-        <div
-          role="group"
-          aria-label="Filter vehicles by category"
-          className="flex flex-wrap justify-center gap-2"
-        >
-          <button
-            type="button"
-            onClick={() => setActiveCategory(ALL_CATEGORIES)}
-            aria-pressed={activeCategory === ALL_CATEGORIES}
-            className={`min-h-11 rounded-full border px-5 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${
-              activeCategory === ALL_CATEGORIES
-                ? "border-[#D4AF37] bg-[#D4AF37] text-black"
-                : "border-white/20 text-white/75 hover:border-[#D4AF37]/60 hover:text-white"
-            }`}
+      <section className="lc-fleet-showroom" aria-label="Vehicle collection">
+        <div className="lc-fleet-showroom__toolbar">
+          <div
+            role="group"
+            aria-label="Filter vehicles by category"
+            className="lc-fleet-showroom__filters"
           >
-            All vehicles
-          </button>
-          {categories.map((category) => (
             <button
-              key={category}
               type="button"
-              onClick={() => setActiveCategory(category)}
-              aria-pressed={activeCategory === category}
-              className={`min-h-11 rounded-full border px-5 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D4AF37] ${
-                activeCategory === category
-                  ? "border-[#D4AF37] bg-[#D4AF37] text-black"
-                  : "border-white/20 text-white/75 hover:border-[#D4AF37]/60 hover:text-white"
-              }`}
+              onClick={() => setActiveCategory(ALL_CATEGORIES)}
+              aria-pressed={activeCategory === ALL_CATEGORIES}
+              className="lc-fleet-showroom__filter"
             >
-              {category}
+              All vehicles
             </button>
-          ))}
-        </div>
-        <p className="text-sm text-white/55" role="status">
-          Showing {visibleVehicles.length} of {fleetData.length} vehicles
-        </p>
-      </div>
-
-      <div className="lc-fleet-grid">
-        {visibleVehicles.map((car, index) => (
-          <Motion.article
-            key={
-              enableReveal
-                ? `${activeCategory}-${car.id}-reveal`
-                : `${activeCategory}-${car.id}`
-            }
-            initial={enableReveal ? { opacity: 0, y: 20 } : false}
-            whileInView={enableReveal ? { opacity: 1, y: 0 } : undefined}
-            viewport={{ once: true, margin: "-50px" }}
-            transition={
-              enableReveal
-                ? { duration: 0.45, delay: index * 0.07 }
-                : undefined
-            }
-            className="lc-fleet-card group flex flex-col"
+            {categories.map((category) => (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setActiveCategory(category)}
+                aria-pressed={activeCategory === category}
+                className="lc-fleet-showroom__filter"
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+          <p
+            className="lc-fleet-showroom__count"
+            role="status"
+            aria-live="polite"
           >
-            <div className="lc-fleet-card__image">
-              <img
-                src={car.mainImage}
-                alt={`${car.name} chauffeur vehicle`}
-                loading="lazy"
-                decoding="async"
-                className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.05] motion-reduce:transform-none"
-              />
+            Showing <span>{visibleVehicles.length}</span> of{" "}
+            {fleetVehicles.length} vehicles
+          </p>
+        </div>
 
-              <span className="lc-fleet-card__index" aria-hidden="true">
-                {String(car.id).padStart(2, "0")}
-              </span>
-            </div>
+        <div className="lc-fleet-showroom__grid">
+          {visibleVehicles.map((car) => {
+            const presentation = getShowroomPresentation(car);
+            const catalogueNumber = fleetVehicles.indexOf(car) + 1;
 
-            <div className="lc-fleet-card__body">
-              <div>
-                <p className="lc-kicker">{car.category}</p>
-
-                <h2 className="lc-fleet-card__title">{car.name}</h2>
-
-                <p className="mt-3 line-clamp-3 text-sm leading-6 text-white/65">
-                  {car.description}
-                </p>
-
-                <ul className="lc-fleet-card__specs">
-                  <li className="flex items-center gap-2">
-                    <Users
-                      className="h-4 w-4 shrink-0 text-[#D4AF37]"
-                      aria-hidden="true"
-                    />
-                    <span>{car.capacity}</span>
-                  </li>
-
-                  <li className="flex items-start gap-2">
-                    <Briefcase
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[#D4AF37]"
-                      aria-hidden="true"
-                    />
-                    <span>{car.luggage}</span>
-                  </li>
-
-                  {car.features.slice(0, 3).map((feature, featureIndex) => {
-                    const Icon = getFeatureIcon(featureIndex + 2);
-
-                    return (
-                      <li
-                        key={`${car.id}-feature-${featureIndex}`}
-                        className="flex items-center gap-2"
-                      >
-                        <Icon
-                          className="h-4 w-4 shrink-0 text-[#D4AF37]"
-                          aria-hidden="true"
-                        />
-                        <span>{feature}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-
-              <div className="mt-7 flex flex-col gap-2">
-                <Link
-                  to={`/reserve?vehicle=${encodeURIComponent(car.name)}`}
-                  className="lc-button w-full justify-center"
-                >
-                  Reserve this vehicle
-                </Link>
-                <Link
-                  to={`/fleet/${car.slug}`}
-                  className="lc-button lc-button--outline flex w-full items-center justify-center gap-2"
-                >
-                  Explore vehicle
-                  <ChevronRight
-                    className="h-4 w-4 transition-transform group-hover:translate-x-1"
-                    aria-hidden="true"
+            return (
+              <article
+                key={`${activeCategory}-${car.id}`}
+                className="lc-fleet-showroom__card group"
+              >
+                <div className="lc-fleet-showroom__media">
+                  <img
+                    src={presentation.src}
+                    alt={presentation.alt}
+                    loading="lazy"
+                    decoding="async"
                   />
-                </Link>
-              </div>
-            </div>
-          </Motion.article>
-        ))}
-      </div>
+                  <span className="lc-fleet-showroom__index" aria-hidden="true">
+                    {String(catalogueNumber).padStart(2, "0")}
+                  </span>
+                </div>
 
-      <div className="mx-auto mt-14 flex max-w-2xl flex-col items-center gap-3 text-center">
-        <p className="text-sm leading-6 text-white/60">
-          Looking for hourly service or a custom itinerary? Request a tailored
-          quote and our team will confirm pricing and availability.
-        </p>
-        <Link to="/quote" className="lc-button lc-button--outline">
-          Request a quote
-        </Link>
-      </div>
+                <div className="lc-fleet-showroom__body">
+                  <p className="lc-kicker">{car.category}</p>
+                  <h2 className="lc-fleet-showroom__title">{car.name}</h2>
+                  <p className="lc-fleet-showroom__summary">
+                    {presentation.summary}
+                  </p>
+
+                  <ul className="lc-fleet-showroom__specs">
+                    <li>
+                      <Users aria-hidden="true" />
+                      <span>{car.capacity}</span>
+                    </li>
+                    <li>
+                      <Briefcase aria-hidden="true" />
+                      <span>{car.luggage}</span>
+                    </li>
+                  </ul>
+
+                  <ul
+                    className="lc-fleet-showroom__features"
+                    aria-label={`${car.name} key features`}
+                  >
+                    {car.features
+                      .slice(0, MAX_CARD_FEATURES)
+                      .map((feature, featureIndex) => (
+                        <li key={`${car.id}-feature-${featureIndex}`}>
+                          <Check aria-hidden="true" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                  </ul>
+
+                  <div className="lc-fleet-showroom__actions">
+                    <Link
+                      to={`/reserve?vehicle=${encodeURIComponent(car.name)}`}
+                      className="lc-button lc-fleet-showroom__cta"
+                    >
+                      Reserve This Vehicle
+                    </Link>
+                    <Link
+                      to={`/fleet/${car.slug}`}
+                      className="lc-button lc-button--outline lc-fleet-showroom__cta"
+                    >
+                      Explore Vehicle
+                      <ChevronRight
+                        className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <div className="lc-fleet-showroom__closing">
+          <p>
+            Looking for hourly service or a custom itinerary? Request a tailored
+            quote and our team will confirm pricing and availability.
+          </p>
+          <Link
+            to="/quote"
+            className="lc-button lc-button--outline lc-button--large"
+          >
+            Request a Quote
+          </Link>
+        </div>
+      </section>
     </main>
   );
 }

@@ -2807,3 +2807,393 @@ input[placeholder="Drop-off Location"] {
   border-radius: 999px;
   background: rgba(212, 175, 55, 0.45);
 }
+
+/* =========================================
+   FLEET PAGE — LUXURY SHOWROOM
+========================================= */
+.lc-fleet-page {
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(200, 168, 106, 0.1), transparent 42rem),
+    radial-gradient(ellipse at 86% 36%, rgba(200, 168, 106, 0.04), transparent 34rem),
+    var(--lc-ink);
+}
+
+.lc-fleet-page .lc-page-hero {
+  min-height: 0;
+  margin-bottom: clamp(2.5rem, 5vw, 4rem);
+  padding: clamp(1.5rem, 4vw, 3rem) 0 clamp(2.5rem, 5vw, 3.75rem);
+}
+
+.lc-fleet-page .lc-page-hero__title {
+  font-size: clamp(2.9rem, 6.5vw, 5rem);
+  line-height: 1.03;
+}
+
+.lc-fleet-page .lc-page-hero__description {
+  max-width: 40rem;
+  font-weight: 300;
+}
+
+.lc-fleet-page__title-accent {
+  padding-right: 0.06em;
+  color: transparent;
+  background: linear-gradient(135deg, #f6ecd4 0%, var(--lc-gold-soft) 30%, var(--lc-gold) 62%, #9a7a3e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  font-style: italic;
+}
+
+.lc-fleet-showroom {
+  width: min(100%, var(--lc-content));
+  margin: 0 auto;
+}
+
+.lc-fleet-showroom__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: clamp(1.75rem, 3.5vw, 2.75rem);
+  padding-bottom: clamp(1.25rem, 2.5vw, 1.75rem);
+  border-bottom: 1px solid var(--lc-line);
+}
+
+.lc-fleet-showroom__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.lc-fleet-showroom__filter {
+  min-height: 2.75rem;
+  padding: 0.55rem 1.2rem;
+  border: 1px solid rgba(229, 210, 167, 0.26);
+  border-radius: 999px;
+  color: rgba(243, 239, 230, 0.72);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease;
+}
+
+.lc-fleet-showroom__filter:hover {
+  border-color: rgba(229, 210, 167, 0.6);
+  color: #fff;
+}
+
+.lc-fleet-showroom__filter[aria-pressed="true"] {
+  border-color: var(--lc-gold-soft);
+  color: var(--lc-ink);
+  background: var(--lc-gold-soft);
+}
+
+.lc-fleet-showroom__filter:focus-visible {
+  outline: 2px solid var(--lc-gold-soft);
+  outline-offset: 3px;
+}
+
+.lc-fleet-showroom__count {
+  margin: 0;
+  color: rgba(243, 239, 230, 0.55);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.lc-fleet-showroom__count span {
+  color: var(--lc-gold-soft);
+}
+
+.lc-fleet-showroom__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.75rem, 3.2vw, 2.75rem);
+}
+
+.lc-fleet-showroom__card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(243, 239, 230, 0.11);
+  border-radius: 1.35rem;
+  background: linear-gradient(165deg, #1a1917 0%, #121210 52%, #0d0d0c 100%);
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.38);
+  transition: border-color 320ms ease, box-shadow 320ms ease, translate 320ms ease;
+}
+
+.lc-fleet-showroom__media {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background:
+    radial-gradient(58% 52% at 50% 56%, rgba(200, 168, 106, 0.16), transparent 68%),
+    radial-gradient(46% 38% at 50% 64%, rgba(255, 255, 255, 0.05), transparent 72%),
+    linear-gradient(180deg, #191815 0%, #11110f 54%, #0b0b0a 100%);
+  isolation: isolate;
+}
+
+.lc-fleet-showroom__media::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 30%;
+  content: "";
+  background: linear-gradient(180deg, transparent, rgba(8, 8, 7, 0.55));
+  pointer-events: none;
+}
+
+.lc-fleet-showroom__media img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: clamp(1.1rem, 2.4vw, 2rem) clamp(1.25rem, 3vw, 2.5rem) 0.75rem;
+  object-fit: contain;
+  object-position: 50% 50%;
+  transform: scale(1.001);
+  transition: transform 1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lc-fleet-showroom__index {
+  position: absolute;
+  top: clamp(1.05rem, 2vw, 1.6rem);
+  right: clamp(1.15rem, 2.2vw, 1.75rem);
+  z-index: 2;
+  color: rgba(243, 239, 230, 0.45);
+  font-family: "Playfair Display", serif;
+  font-size: 0.95rem;
+  font-style: italic;
+  letter-spacing: 0.08em;
+}
+
+.lc-fleet-showroom__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: clamp(1.5rem, 2.8vw, 2.4rem) clamp(1.5rem, 2.8vw, 2.4rem) clamp(1.6rem, 2.8vw, 2.3rem);
+}
+
+.lc-fleet-showroom__body .lc-kicker {
+  margin-bottom: 0.65rem;
+}
+
+.lc-fleet-showroom__title {
+  margin: 0;
+  color: var(--lc-ivory);
+  font-family: "Playfair Display", serif;
+  font-size: clamp(1.7rem, 2.5vw, 2.15rem);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.lc-fleet-showroom__summary {
+  max-width: 34rem;
+  margin: 0.8rem 0 0;
+  color: rgba(243, 239, 230, 0.66);
+  font-size: 0.92rem;
+  font-weight: 300;
+  line-height: 1.75;
+}
+
+.lc-fleet-showroom__specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: clamp(1.25rem, 2.4vw, 1.75rem) 0 0;
+  padding: 1rem 0;
+  gap: 0.75rem 1.5rem;
+  border-top: 1px solid var(--lc-line);
+  border-bottom: 1px solid var(--lc-line);
+  list-style: none;
+}
+
+.lc-fleet-showroom__specs li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  color: rgba(243, 239, 230, 0.86);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.lc-fleet-showroom__specs svg {
+  flex: 0 0 auto;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.12rem;
+  color: var(--lc-gold-soft);
+}
+
+.lc-fleet-showroom__features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: clamp(1rem, 2vw, 1.35rem) 0 0;
+  padding: 0;
+  gap: 0.6rem 1.25rem;
+  list-style: none;
+}
+
+.lc-fleet-showroom__features li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: rgba(243, 239, 230, 0.68);
+  font-size: 0.82rem;
+  font-weight: 300;
+  line-height: 1.55;
+}
+
+.lc-fleet-showroom__features svg {
+  flex: 0 0 auto;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: 0.24rem;
+  color: var(--lc-gold);
+}
+
+.lc-fleet-showroom__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding-top: clamp(1.5rem, 2.8vw, 2.1rem);
+}
+
+.lc-fleet-showroom__cta {
+  flex: 1 1 11rem;
+  min-width: 0;
+  padding-right: 1.1rem;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.lc-fleet-showroom__closing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.15rem;
+  margin-top: clamp(3rem, 6vw, 4.75rem);
+  padding-top: clamp(2rem, 4vw, 3rem);
+  border-top: 1px solid var(--lc-line);
+  text-align: center;
+}
+
+.lc-fleet-showroom__closing p {
+  max-width: 38rem;
+  margin: 0;
+  color: var(--lc-muted);
+  font-size: 0.92rem;
+  font-weight: 300;
+  line-height: 1.8;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lc-fleet-showroom__card:hover {
+    translate: 0 -4px;
+    border-color: rgba(200, 168, 106, 0.42);
+    box-shadow: 0 34px 80px rgba(0, 0, 0, 0.52);
+  }
+
+  .lc-fleet-showroom__card:hover .lc-fleet-showroom__media img {
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lc-fleet-showroom__card,
+  .lc-fleet-showroom__media img {
+    transition: none;
+  }
+
+  .lc-fleet-showroom__card:hover {
+    translate: none;
+  }
+}
+
+@media (min-width: 881px) {
+  /* Reserve two text lines so dividers, specs and features align across each desktop row. */
+  .lc-fleet-showroom__summary {
+    min-height: 3.5em;
+  }
+
+  .lc-fleet-showroom__specs li {
+    min-height: 3em;
+  }
+}
+
+@media (min-width: 881px) and (max-width: 899px) {
+  /* Narrowest two-column band: the Sprinter luggage spec wraps to three lines. */
+  .lc-fleet-showroom__specs li {
+    min-height: 4.5em;
+  }
+}
+
+@media (max-width: 880px) {
+  .lc-fleet-showroom__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .lc-fleet-page .lc-page-hero {
+    margin-bottom: 2.25rem;
+    padding: 1rem 0 2rem;
+  }
+
+  .lc-fleet-page .lc-page-hero__title {
+    font-size: clamp(2.5rem, 12vw, 3.25rem);
+  }
+
+  .lc-fleet-showroom__toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.9rem;
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.25rem;
+  }
+
+  .lc-fleet-showroom__grid {
+    gap: 1.75rem;
+  }
+
+  .lc-fleet-showroom__card {
+    border-radius: 1.1rem;
+  }
+
+  .lc-fleet-showroom__media {
+    aspect-ratio: 4 / 3;
+  }
+
+  .lc-fleet-showroom__closing {
+    margin-top: 3rem;
+    padding-top: 2rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .lc-fleet-showroom__filters {
+    gap: 0.5rem;
+  }
+
+  .lc-fleet-showroom__filter {
+    padding: 0.5rem 1rem;
+    font-size: 0.74rem;
+  }
+
+  .lc-fleet-showroom__specs,
+  .lc-fleet-showroom__features {
+    grid-template-columns: 1fr;
+  }
+}
