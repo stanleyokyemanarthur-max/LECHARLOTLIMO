@@ -2603,6 +2603,11 @@ input[placeholder="Drop-off Location"] {
     aspect-ratio: 4 / 3;
   }
 
+  /* Leave clearance for the two-line mobile caption under the vehicle. */
+  .lc-fleet-showcase__media--cutout img {
+    padding-bottom: 4.1rem;
+  }
+
   .lc-fleet-showcase__caption {
     right: 1.1rem;
     bottom: 1.1rem;

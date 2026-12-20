@@ -40,33 +40,32 @@ const homepageFleet = HOMEPAGE_FLEET_SLUGS.map((slug) =>
 ).filter(Boolean);
 
 // Presentation-only image mapping for the homepage showcase. Vehicle data,
-// booking links and the fleet detail pages are left untouched. Transparent
-// cutouts use genuine studio photographs already in the repository. Genuine
-// isolated exterior photographs for the Sprinter are still needed, so that
-// card uses an authentic interior photograph meanwhile.
+// booking links and the fleet detail pages are left untouched. All four cards
+// use optimised transparent PNG cutouts framed on a shared 800x600 canvas so
+// scale, ground line and presentation stay consistent across the carousel.
 const VEHICLE_IMAGE_OVERRIDES = {
   "cadillac-escalade": {
-    src: "/images/-Cadillac.png",
+    src: "/images/fleet-showcase/cadillac-escalade.png",
     alt: "Cadillac Escalade luxury SUV",
     layout: "cutout",
-    position: "50% 55%",
+    position: "50% 50%",
   },
   "chevrolet-suburban": {
-    src: "/images/suburban.png",
+    src: "/images/fleet-showcase/chevrolet-suburban.png",
     alt: "Chevrolet Suburban full-size SUV",
     layout: "cutout",
-    position: "50% 55%",
+    position: "50% 50%",
   },
   "gmc-yukon-denali": {
-    src: "/images/fleet-home/gmc-yukon-denali.png",
+    src: "/images/fleet-showcase/gmc-yukon-denali.png",
     alt: "GMC Yukon Denali luxury SUV",
     layout: "cutout",
-    position: "50% 55%",
+    position: "50% 50%",
   },
   "sprinter-van": {
-    src: "/images/Sprinter-.jpg",
-    alt: "Mercedes-Benz Sprinter Van passenger seating and interior",
-    layout: "photo",
+    src: "/images/fleet-showcase/mercedes-sprinter.png",
+    alt: "Mercedes-Benz Sprinter Van passenger van",
+    layout: "cutout",
     position: "50% 50%",
   },
 };
